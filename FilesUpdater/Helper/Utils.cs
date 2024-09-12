@@ -1,0 +1,146 @@
+﻿using Newtonsoft.Json;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Text;
+
+namespace FilesUpdater
+{
+    internal static class Utils
+    {
+        public static bool DeleteEmptyDirectories = true;
+
+        public static readonly string OutputFolder = ".upd";
+        public static readonly string ConfigFileName = ".snapshot";
+        public static readonly string PackedExtension = ".upack";
+
+        private static string[] CleanPaths(string[] arr) => arr.Concat(Program.UserConfig.ExcludedFiles).Select(f => '\\' + f.Replace('/', '\\').Trim('\\').ToLower()).ToArray();
+
+
+        public static readonly string[] ExcludedFiles = CleanPaths([
+            Program.CurrentFileName+ ".exe",
+            Program.CurrentFileName+ ".cck",
+
+#if DEBUG
+            Program.CurrentFileName + ".pdb"
+#endif
+        ]).Select(f => f.ToLower()).ToArray();
+
+        public static string[] ExcludedFolders = CleanPaths([OutputFolder]);
+
+        public static byte[] SerealizeJson(object ob) => Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(ob)).Compress().Encode();
+
+        public static T DeserealizeJson<T>(byte[] dt) => JsonConvert.DeserializeObject<T>(Encoding.UTF8.GetString(dt.Encode().Decompress()));
+
+        public static string[] GetDirFiles() => GetDirFiles(Program.CurrentPath);
+
+        public static string[] GetDirFiles(string dir, string? rootDir = null)
+        {
+            List<string> files = new List<string>();
+
+            foreach (var file in Directory.EnumerateFiles(dir))
+            {
+                if (ExcludedFiles.Any(f => file.ToLower().EndsWith(f.ToLower()))) continue;
+
+                string filePath = file.ToLower().Replace((rootDir ?? dir).ToLower(), "").TrimStart('\\');
+
+                if (filePath.EndsWith(Utils.PackedExtension)) filePath = filePath.Substring(0, filePath.Length - Utils.PackedExtension.Length);
+
+                files.Add(filePath);
+            }
+
+            foreach (var subdir in Directory.EnumerateDirectories(dir))
+            {
+                if (ExcludedFolders.Any(f => subdir.ToLower().EndsWith(f.ToLower())))
+                    continue;
+
+                foreach (var file in GetDirFiles(subdir, (rootDir ?? dir)))
+                {
+                    files.Add(file);
+                }
+            }
+
+            if (DeleteEmptyDirectories && files.Count == 0 && Directory.GetDirectories(dir).Length == 0)
+            {
+                Directory.Delete(dir);
+            }
+
+            return files.ToArray();
+        }
+
+        public static int RemoveUnmatchingFiles(string[] paths, string directory)
+        {
+            int filesRemoved = 0;
+
+            var files = GetDirFiles(directory);
+
+            foreach (var file in files)
+            {
+                if (Utils.ExcludedFiles.Any(f => file.ToLower().EndsWith(f)))
+                    continue;
+
+                if (!paths.Contains(file))
+                {
+                    Program.WriteLine(AnsiColor.Red, "Removing ",
+                        AnsiColor.Silver, file);
+
+                    File.Delete(Path.Combine(directory, file));
+
+                    filesRemoved++;
+                }
+            }
+
+            if (filesRemoved > 0) Console.WriteLine();
+
+            return filesRemoved;
+        }
+    }
+
+    public static class ByteArrayExtensions
+    {
+        public static byte[] Compress(this byte[] data)
+        {
+            using (var compressedStream = new MemoryStream())
+            {
+                using (var compressionStream = new DeflateStream(compressedStream, CompressionLevel.Optimal))
+                {
+                    compressionStream.Write(data, 0, data.Length);
+                }
+                return compressedStream.ToArray();
+            }
+        }
+
+        public static byte[] Decompress(this byte[] data)
+        {
+            using (var compressedStream = new MemoryStream(data))
+            {
+                using (var decompressionStream = new DeflateStream(compressedStream, CompressionMode.Decompress))
+                {
+                    using (var resultStream = new MemoryStream())
+                    {
+                        decompressionStream.CopyTo(resultStream);
+                        return resultStream.ToArray();
+                    }
+                }
+            }
+        }
+
+        private static byte[] DefaultKey = [0x9f, 0x3a, 0x19, 0x90, 0x01, 0xe1, 0x6e, 0x30, 0x44, 0xde, 0x20, 0x27, 0xec, 0xf1, 0x32, 0x0c, 0xba, 0x15, 0x56, 0x9c, 0xca, 0x4e, 0xdb, 0xe5, 0xa5, 0x85, 0x95, 0xd2, 0x35, 0x41, 0xd9, 0x83, 0xb0, 0xcf, 0x5d, 0x97, 0x73, 0x2a, 0x67, 0x5b, 0xdb, 0xea, 0x98, 0xd6, 0xcb, 0xaf, 0x93, 0x1e, 0xeb, 0x31, 0x85, 0xe1, 0x77, 0x35, 0xd8, 0xe7, 0x4d, 0x6b, 0x47, 0x92, 0x3d, 0xb7, 0xce, 0xf8, 0x1d, 0xb8, 0xd9, 0x06, 0x97, 0xb9, 0x46, 0x8c, 0x0d, 0x45, 0x20, 0xc5, 0x5c, 0x48, 0xf8, 0xea, 0x36, 0x34, 0x10, 0xca, 0xb9, 0x0c, 0x0c, 0x83];
+
+        public static byte[] Encode(this byte[] data) => Encode(data, DefaultKey);
+
+        public static byte[] Encode(this byte[] data, byte[] key)
+        {
+            byte[] result = new byte[data.Length];
+
+            for (int i = 0; i < data.Length; i++)
+            {
+                result[i] = (byte)(data[i] ^ key[i % key.Length]);
+            }
+
+            return result;
+        }
+    }
+}
