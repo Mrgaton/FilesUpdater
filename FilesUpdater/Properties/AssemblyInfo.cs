@@ -7,4 +7,4 @@ using System.Runtime.InteropServices;
 [assembly: AssemblyTitle("FilesUpdater")]
 [assembly: ComVisible(false)]
 [assembly: Guid("a30d4979-d958-403e-b532-495cf52116eb")]
-[assembly: AssemblyVersion("1.0.1")]
+[assembly: AssemblyVersion("1.0.3")]

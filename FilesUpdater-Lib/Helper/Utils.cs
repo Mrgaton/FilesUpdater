@@ -4,47 +4,50 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Reflection;
 using System.Text;
 
-namespace FilesUpdater
+namespace FilesUpdater_Lib
 {
-    internal static class Utils
+    public static class Utils
     {
+        public static readonly Assembly CurrentAssembly = Assembly.GetEntryAssembly();
+        public static readonly string ExecutablePath = CurrentAssembly.Location;
+        public static readonly string CurrentFileName = Path.GetFileNameWithoutExtension(ExecutablePath);
+        public static readonly string CurrentPath = Path.GetDirectoryName(ExecutablePath);
+
         public static bool DeleteEmptyDirectories = true;
 
         public static readonly string OutputFolder = ".upd";
         public static readonly string ConfigFileName = ".snapshot";
         public static readonly string PackedExtension = ".upack";
 
-        private static string[] CleanPaths(string[] arr) => arr.Concat(Program.UserConfig.ExcludedFiles).Select(f => '\\' + f.Replace('/', '\\').Trim('\\').ToLower()).ToArray();
+        public static readonly string[] StaticExcludedFolders = [Utils.OutputFolder];
 
-
-        public static readonly string[] ExcludedFiles = CleanPaths([
-            Program.CurrentFileName+ ".exe",
-            Program.CurrentFileName+ ".cck",
-
-#if DEBUG
-            Program.CurrentFileName + ".pdb"
-#endif
-        ]).Select(f => f.ToLower()).ToArray();
-
-        public static string[] ExcludedFolders = CleanPaths([OutputFolder]);
-
+        public static readonly string[] StaticExcludedFiles = [
+            ConfigFileName,
+            //CurrentFileName+ ".exe",
+            CurrentFileName+ ".cck",
+            CurrentFileName + ".pdb"
+        ];
         public static byte[] SerealizeJson(object ob) => Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(ob)).Compress().Encode();
 
         public static T DeserealizeJson<T>(byte[] dt) => JsonConvert.DeserializeObject<T>(Encoding.UTF8.GetString(dt.Encode().Decompress()));
 
-        public static string[] GetDirFiles() => GetDirFiles(Program.CurrentPath);
+        public static string[] GetDirFiles() => GetDirFiles(UserConfigStruct.InstallPath);
 
         public static string[] GetDirFiles(string dir, string? rootDir = null)
         {
+            if (string.IsNullOrEmpty(dir)) return GetDirFiles();
+
             List<string> files = new List<string>();
 
             foreach (var file in Directory.EnumerateFiles(dir))
             {
-                if (ExcludedFiles.Any(f => file.ToLower().EndsWith(f.ToLower()))) continue;
+                if (UserConfigStruct.ExcludedFiles.Any(f => file.ToLower().EndsWith(f)))
+                    continue;
 
-                string filePath = file.ToLower().Replace((rootDir ?? dir).ToLower(), "").TrimStart('\\');
+                string filePath = file.Replace((rootDir ?? dir), "").TrimStart('\\');
 
                 if (filePath.EndsWith(Utils.PackedExtension)) filePath = filePath.Substring(0, filePath.Length - Utils.PackedExtension.Length);
 
@@ -53,7 +56,7 @@ namespace FilesUpdater
 
             foreach (var subdir in Directory.EnumerateDirectories(dir))
             {
-                if (ExcludedFolders.Any(f => subdir.ToLower().EndsWith(f.ToLower())))
+                if (UserConfigStruct.ExcludedFolders.Any(ef => subdir.ToLower().EndsWith(ef)))
                     continue;
 
                 foreach (var file in GetDirFiles(subdir, (rootDir ?? dir)))
@@ -64,7 +67,10 @@ namespace FilesUpdater
 
             if (DeleteEmptyDirectories && files.Count == 0 && Directory.GetDirectories(dir).Length == 0)
             {
-                Directory.Delete(dir);
+                if (!UserConfigStruct.ExcludedFolders.Any(ef => dir.ToLower().EndsWith(ef)))
+                {
+                    Directory.Delete(dir);
+                }
             }
 
             return files.ToArray();
@@ -78,12 +84,12 @@ namespace FilesUpdater
 
             foreach (var file in files)
             {
-                if (Utils.ExcludedFiles.Any(f => file.ToLower().EndsWith(f)))
+                if (UserConfigStruct.ExcludedFiles.Any(f => file.ToLower().EndsWith(f)))
                     continue;
 
-                if (!paths.Contains(file))
+                if (!paths.Contains(file, StringComparer.InvariantCultureIgnoreCase)) //if (!paths.Any(p => string.Equals(file, p, StringComparison.InvariantCultureIgnoreCase)))
                 {
-                    Program.WriteLine(AnsiColor.Red, "Removing ",
+                    ConsoleHelper.WriteLine(AnsiColor.Red, "Removing ",
                         AnsiColor.Silver, file);
 
                     File.Delete(Path.Combine(directory, file));
@@ -96,6 +102,12 @@ namespace FilesUpdater
 
             return filesRemoved;
         }
+
+        public static bool PathEqual(string a, string b)
+        {
+            return string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
+        }
+        public static void ThrowNullConfig() => throw new NullReferenceException(nameof(UserConfigStruct) + " is not loaded, use " + nameof(UserConfigStruct.LoadFrom) + " with valid data to load config.");
     }
 
     public static class ByteArrayExtensions
@@ -108,6 +120,7 @@ namespace FilesUpdater
                 {
                     compressionStream.Write(data, 0, data.Length);
                 }
+
                 return compressedStream.ToArray();
             }
         }
@@ -121,6 +134,7 @@ namespace FilesUpdater
                     using (var resultStream = new MemoryStream())
                     {
                         decompressionStream.CopyTo(resultStream);
+
                         return resultStream.ToArray();
                     }
                 }

@@ -1,7 +1,7 @@
 ﻿using Newtonsoft.Json;
 using System.Collections.Generic;
 
-namespace FilesUpdater
+namespace FilesUpdater_Lib
 {
     public class ConfigStructure
     {

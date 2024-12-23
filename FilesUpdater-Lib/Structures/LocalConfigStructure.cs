@@ -1,9 +1,9 @@
 ﻿using Newtonsoft.Json;
 using System.Collections.Generic;
 
-namespace FilesUpdater
+namespace FilesUpdater_Lib
 {
-    internal class LocalConfigStructure
+    public class LocalConfigStructure
     {
         [JsonProperty("f")]
         public Dictionary<string, FileStruct> Files { get; set; }

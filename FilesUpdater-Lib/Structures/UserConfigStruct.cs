@@ -1,0 +1,56 @@
+﻿using FilesUpdater_Lib.Helper;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.CompilerServices;
+
+namespace FilesUpdater_Lib
+{
+    public static class UserConfigStruct
+    {
+        public static bool Loaded { get; set; } = false;
+        public static string ServerEndpoint { get; set; } = "https://example.com/example/.udp/";
+
+        public static string ProyectName { get; set; }
+
+        public static string UpdaterFile { get; set; }
+
+        public static bool RemoveEmptyDirs { get; set; } = true;
+        public static bool CreateStartIcon { get; set; } = true;
+
+        public static string InstallPath { get; set; }
+
+        public static string[] ExcludedFiles { get; set; } = [];
+        public static string[] ExcludedFolders { get; set; } = [];
+
+        //public IDictionary<string, string> Env { get; set; } = new Dictionary<string, string>() { { "example", "1234" } };
+
+        //public string[] ExcludedExtensions { get; set; } = [];
+
+        public static void LoadFrom(string data)
+        {
+            try
+            {
+                var reader = new IniReader(data);
+
+                ProyectName = reader.GetValue("ProyectName");
+                ServerEndpoint = reader.GetValue("ServerEndpoint");
+
+                UpdaterFile = reader.GetValue("UpdaterFile");
+
+                RemoveEmptyDirs = bool.Parse(reader.GetValue("RemoveEmptyDirs"));
+                CreateStartIcon = bool.Parse(reader.GetValue("CreateStartIcon"));
+
+                InstallPath = Environment.ExpandEnvironmentVariables(reader.GetValue("InstallPath"));
+
+                ExcludedFiles =  CleanPaths(ParseArray(reader.GetValue("ExcludedFiles").ToLower()).Union(Utils.StaticExcludedFiles));
+                ExcludedFolders = CleanPaths(ParseArray(reader.GetValue("ExcludedFolders").ToLower()).Union(Utils.StaticExcludedFolders));
+                //config.ExcludedExtensions=ParseArray(ReadIni("ExcludedExtensions", file));
+                Loaded = true;
+            }
+            catch (Exception ex) { Console.Error.WriteLine(ex.ToString()); } 
+        }
+        private static string[] CleanPaths(IEnumerable<string> arr) => arr.Select(f => '\\' + f.Replace('/', '\\').Trim('\\').ToLower()).ToArray(); // .Concat((Compiler.UserConfig ?? FilesChecker.UserConfig).ExcludedFiles)
+        private static string[] ParseArray(string b) => b.Split(';').Select(e => e.Trim('\"', ' ')).ToArray();
+    }
+}

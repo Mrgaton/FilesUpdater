@@ -1,7 +1,7 @@
 ﻿using Force.Crc32;
 using System.IO;
 
-namespace FilesUpdater
+namespace FilesUpdater_Lib
 {
     internal class Hasher
     {
