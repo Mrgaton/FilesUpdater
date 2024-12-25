@@ -2,7 +2,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Runtime.CompilerServices;
 
 namespace FilesUpdater_Lib
 {
@@ -43,12 +42,12 @@ namespace FilesUpdater_Lib
 
                 InstallPath = Environment.ExpandEnvironmentVariables(reader.GetValue("InstallPath"));
 
-                ExcludedFiles =  CleanPaths(ParseArray(reader.GetValue("ExcludedFiles").ToLower()).Union(Utils.StaticExcludedFiles));
+                ExcludedFiles = CleanPaths(ParseArray(reader.GetValue("ExcludedFiles").ToLower()).Union(Utils.StaticExcludedFiles));
                 ExcludedFolders = CleanPaths(ParseArray(reader.GetValue("ExcludedFolders").ToLower()).Union(Utils.StaticExcludedFolders));
                 //config.ExcludedExtensions=ParseArray(ReadIni("ExcludedExtensions", file));
                 Loaded = true;
             }
-            catch (Exception ex) { Console.Error.WriteLine(ex.ToString()); } 
+            catch (Exception ex) { Console.Error.WriteLine(ex.ToString()); }
         }
         private static string[] CleanPaths(IEnumerable<string> arr) => arr.Select(f => '\\' + f.Replace('/', '\\').Trim('\\').ToLower()).ToArray(); // .Concat((Compiler.UserConfig ?? FilesChecker.UserConfig).ExcludedFiles)
         private static string[] ParseArray(string b) => b.Split(';').Select(e => e.Trim('\"', ' ')).ToArray();

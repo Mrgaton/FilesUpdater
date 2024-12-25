@@ -10,7 +10,7 @@ namespace FilesUpdater_Lib
     public static class FilesChecker
     {
 
-        private static string LocalConfigFolder  = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "FilesUpdaterData");
+        private static string LocalConfigFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "FilesUpdaterData");
         private static string LocalConfigPath { get => Path.Combine(LocalConfigFolder, RemoveInvalidChars(UserConfigStruct.ProyectName) + ".snapshot"); }
 
         public static string RemoveInvalidChars(string filename)
