@@ -49,7 +49,9 @@ namespace FilesUpdater_Lib
             }
             catch (Exception ex) { Console.Error.WriteLine(ex.ToString()); }
         }
+
         private static string[] CleanPaths(IEnumerable<string> arr) => arr.Select(f => '\\' + f.Replace('/', '\\').Trim('\\').ToLower()).ToArray(); // .Concat((Compiler.UserConfig ?? FilesChecker.UserConfig).ExcludedFiles)
+
         private static string[] ParseArray(string b) => b.Split(';').Select(e => e.Trim('\"', ' ')).ToArray();
     }
 }

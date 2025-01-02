@@ -1,4 +1,5 @@
-﻿using System;
+﻿using Newtonsoft.Json;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
@@ -71,6 +72,8 @@ namespace FilesUpdater_Lib
             });
 
             cs.Files = filesStruct;
+
+            Console.WriteLine(JsonConvert.SerializeObject(cs));
 
             File.WriteAllBytes(structurePath, Utils.SerealizeJson(cs));
         }

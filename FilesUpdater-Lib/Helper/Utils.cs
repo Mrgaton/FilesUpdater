@@ -6,6 +6,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
 using System.Text;
+using static AnsiHelper;
 
 namespace FilesUpdater_Lib
 {
@@ -16,7 +17,7 @@ namespace FilesUpdater_Lib
         public static readonly string CurrentFileName = Path.GetFileNameWithoutExtension(ExecutablePath);
         public static readonly string CurrentPath = Path.GetDirectoryName(ExecutablePath);
 
-        public static bool DeleteEmptyDirectories = true;
+        public static readonly bool DeleteEmptyDirectories = true;
 
         public static readonly string OutputFolder = ".upd";
         public static readonly string ConfigFileName = ".snapshot";
@@ -30,6 +31,7 @@ namespace FilesUpdater_Lib
             CurrentFileName+ ".cck",
             CurrentFileName + ".pdb"
         ];
+
         public static byte[] SerealizeJson(object ob) => Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(ob)).Compress().Encode();
 
         public static T DeserealizeJson<T>(byte[] dt) => JsonConvert.DeserializeObject<T>(Encoding.UTF8.GetString(dt.Encode().Decompress()));
@@ -89,8 +91,8 @@ namespace FilesUpdater_Lib
 
                 if (!paths.Contains(file, StringComparer.InvariantCultureIgnoreCase)) //if (!paths.Any(p => string.Equals(file, p, StringComparison.InvariantCultureIgnoreCase)))
                 {
-                    ConsoleHelper.WriteLine(AnsiColor.Red, "Removing ",
-                        AnsiColor.Silver, file);
+                    ConsoleHelper.WriteLine(AnsiColors.Red, "Removing ",
+                        AnsiColors.Silver, file);
 
                     File.Delete(Path.Combine(directory, file));
 
@@ -107,6 +109,7 @@ namespace FilesUpdater_Lib
         {
             return string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
         }
+
         public static void ThrowNullConfig() => throw new NullReferenceException(nameof(UserConfigStruct) + " is not loaded, use " + nameof(UserConfigStruct.LoadFrom) + " with valid data to load config.");
     }
 

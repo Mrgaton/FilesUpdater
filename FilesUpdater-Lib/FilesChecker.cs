@@ -1,15 +1,16 @@
-﻿using System;
+﻿using Newtonsoft.Json;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using static AnsiHelper;
 
 namespace FilesUpdater_Lib
 {
     public static class FilesChecker
     {
-
         private static string LocalConfigFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "FilesUpdaterData");
         private static string LocalConfigPath { get => Path.Combine(LocalConfigFolder, RemoveInvalidChars(UserConfigStruct.ProyectName) + ".snapshot"); }
 
@@ -29,14 +30,14 @@ namespace FilesUpdater_Lib
             if (!Directory.Exists(LocalConfigFolder)) Directory.CreateDirectory(LocalConfigFolder);
             if (!Directory.Exists(UserConfigStruct.InstallPath)) Directory.CreateDirectory(UserConfigStruct.InstallPath);
 
-            string updaterPath = Path.Combine(UserConfigStruct.InstallPath, UserConfigStruct.UpdaterFile);
+            //string updaterPath = Path.Combine(UserConfigStruct.InstallPath, UserConfigStruct.UpdaterFile);
 
             //ConfigStructure config = JsonConvert.DeserializeObject<ConfigStructure>(File.ReadAllText(Path.Combine(UserConfig.InstallPath, Helper.OutputFolder, Helper.ConfigFileName)));
 
             ConfigStructure config = ServerHelper.FetchConfig();
 
             Console.SetCursorPosition(0, Console.CursorTop);
-            ConsoleHelper.WriteLine(AnsiColor.LightGray, '[', AnsiColor.Silver, "Info", AnsiColor.LightGray, ']', AnsiColor.Orange, " Starting checks\t\n");
+            ConsoleHelper.WriteLine(AnsiColors.LightGray, '[', AnsiColors.Silver, "Info", AnsiColors.LightGray, ']', AnsiColors.Orange, " Starting checks\t\n");
 
             LocalConfigStructure localConfig;
 
@@ -70,18 +71,17 @@ namespace FilesUpdater_Lib
 
             retry:
 
-
                 try
                 {
                     string filePath = Path.Combine(UserConfigStruct.InstallPath, file);
 
                     FileInfo info = File.Exists(filePath) ? new FileInfo(filePath) : null;
 
-                    ConsoleHelper.WriteLine(AnsiColor.Yellow, "Fixing ",
-                        AnsiColor.LightGray, '[',
-                        AnsiColor.BrightGreen, Math.Round((index / (double)fileCount) * 100, 1).ToString("0.0"), '%',
-                        AnsiColor.LightGray, "] ",
-                        AnsiColor.Silver, file);
+                    ConsoleHelper.WriteLine(AnsiColors.Yellow, "Fixing ",
+                        AnsiColors.LightGray, '[',
+                        AnsiColors.BrightGreen, Math.Round((index / (double)fileCount) * 100, 1).ToString("0.0"), '%',
+                        AnsiColors.LightGray, "] ",
+                        AnsiColors.Silver, file);
 
                     ServerHelper.DownloadFile(file, filePath);
 
@@ -109,7 +109,7 @@ namespace FilesUpdater_Lib
                     Exception innerEx = ex.InnerException;
                     while (innerEx != null)
                     {
-                        Console.WriteLine(AnsiColor.Red + $"Inner exception: {innerEx.Message}");
+                        Console.WriteLine(AnsiColors.Red + $"Inner exception: {innerEx.Message}");
                         innerEx = innerEx.InnerException;
                     }
 
@@ -118,7 +118,7 @@ namespace FilesUpdater_Lib
                 }
                 catch (Exception ex)
                 {
-                    Console.WriteLine(AnsiColor.Red + "\nSomething went wrong retrying in " + (RetryTime++) + " seconds");
+                    Console.WriteLine(AnsiColors.Red + "\nSomething went wrong retrying in " + (RetryTime++) + " seconds");
                     Console.WriteLine(ex.ToString());
                     Console.ForegroundColor = ConsoleColor.DarkCyan;
                     Thread.Sleep(RetryTime * 1000);
@@ -140,6 +140,10 @@ namespace FilesUpdater_Lib
             List<string> filesToFix = [];
 
             bool checkedFiles = false;
+
+#if DEBUG
+            Console.WriteLine(JsonConvert.SerializeObject(serverConfig));
+#endif
 
             Parallel.ForEach(serverConfig.Files.OrderByDescending(c => c.Value.Size), new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Math.Min(Environment.ProcessorCount, 8)) }, keyPair =>
             {
@@ -164,7 +168,7 @@ namespace FilesUpdater_Lib
                     {
                         checkedFiles = true;
 
-                        ConsoleHelper.WriteLine(AnsiColor.LightBlue, "Checking ", AnsiColor.LightGray, file);
+                        ConsoleHelper.WriteLine(AnsiColors.LightBlue, "Checking ", AnsiColors.LightGray, file);
 
                         uint hash = Hasher.Hash(filePath);
 

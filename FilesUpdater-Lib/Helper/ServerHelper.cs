@@ -2,6 +2,7 @@
 using System.IO;
 using System.IO.Compression;
 using System.Net.Http;
+using static AnsiHelper;
 
 namespace FilesUpdater_Lib
 {
@@ -40,7 +41,6 @@ namespace FilesUpdater_Lib
                 using (HttpResponseMessage res = client.SendAsync(req).Result)
                 {
                     try
-
                     {
                         Stream stream = res.Content.ReadAsStreamAsync().Result;
 
@@ -57,10 +57,12 @@ namespace FilesUpdater_Lib
 
                             //WinCompresion.WOFCompressFile(fileStream.SafeFileHandle.DangerousGetHandle(), length < 100 * 1024 * 1024 ? WinCompresion.CompressionAlgorithm.LZX : WinCompresion.CompressionAlgorithm.XPRESS8K);
                         }
+
+                        File.SetAttributes(outPath, FileAttributes.Compressed);
                     }
                     catch (Exception ex)
                     {
-                        Console.WriteLine(AnsiColor.Red + "\nSomething went wrong while decoding data on " + relativePath);
+                        Console.WriteLine(AnsiColors.Red + "\nSomething went wrong while decoding data on " + relativePath);
                         Console.WriteLine(res.Content.ReadAsStringAsync().Result);
 
                         Console.WriteLine();
