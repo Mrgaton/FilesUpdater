@@ -62,6 +62,12 @@ namespace FilesUpdater_Lib
                     }
                     catch (Exception ex)
                     {
+                        try
+                        {
+                            File.Delete(outPath);
+                        }
+                        catch { }
+
                         Console.WriteLine(AnsiColors.Red + "\nSomething went wrong while decoding data on " + relativePath);
                         Console.WriteLine(res.Content.ReadAsStringAsync().Result);
 
