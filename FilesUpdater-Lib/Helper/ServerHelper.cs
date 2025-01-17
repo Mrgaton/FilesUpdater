@@ -3,6 +3,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Net.Http;
 using static AnsiHelper;
+using static FilesUpdater_Lib.WinCompresion;
 
 namespace FilesUpdater_Lib
 {
@@ -12,7 +13,8 @@ namespace FilesUpdater_Lib
         {
             AutomaticDecompression = System.Net.DecompressionMethods.None,
             AllowAutoRedirect = true,
-            SslProtocols = System.Security.Authentication.SslProtocols.Tls12,
+            SslProtocols = System.Security.Authentication.SslProtocols.Tls12 | System.Security.Authentication.SslProtocols.Tls11,
+            MaxAutomaticRedirections = 10
         });
 
         private static string BaseUrl = UserConfigStruct.ServerEndpoint.TrimEnd('/') + '/';
@@ -30,7 +32,7 @@ namespace FilesUpdater_Lib
             }
         }
 
-        public static void DownloadFile(string relativePath, string outPath)
+        public static void DownloadFile(string relativePath, string outPath, long length = 0)
         {
             string directory = Path.GetDirectoryName(outPath);
 
@@ -38,7 +40,7 @@ namespace FilesUpdater_Lib
 
             using (HttpRequestMessage req = new HttpRequestMessage(HttpMethod.Get, BaseUrl + relativePath.Replace('\\', '/').Trim('/').ToLower() + Utils.PackedExtension))
             {
-                using (HttpResponseMessage res = client.SendAsync(req).Result)
+                using (HttpResponseMessage res = client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead).Result)
                 {
                     try
                     {
@@ -48,17 +50,22 @@ namespace FilesUpdater_Lib
 
                         using (FileStream fileStream = new FileStream(outPath, FileMode.OpenOrCreate, FileAccess.ReadWrite))
                         {
-                            using (DeflateStream compressionStream = new DeflateStream(stream, CompressionMode.Decompress))
+                            using (DeflateStream compressionStream = new DeflateStream(stream, CompressionMode.Decompress, true))
                             {
-                                compressionStream.CopyTo(fileStream, 81920 * 8);
+                                compressionStream.CopyTo(fileStream);
                             }
 
                             fileStream.Flush();
 
+                            if (length > 0) fileStream.SetLength(length);
+
+
+                            WinCompresion.WOFCompressFile(fileStream.SafeFileHandle.DangerousGetHandle(), GetAlg(fileStream.Length));
+
                             //WinCompresion.WOFCompressFile(fileStream.SafeFileHandle.DangerousGetHandle(), length < 100 * 1024 * 1024 ? WinCompresion.CompressionAlgorithm.LZX : WinCompresion.CompressionAlgorithm.XPRESS8K);
                         }
 
-                        File.SetAttributes(outPath, FileAttributes.Compressed);
+                        //File.SetAttributes(outPath, FileAttributes.Compressed);
                     }
                     catch (Exception ex)
                     {
@@ -77,6 +84,26 @@ namespace FilesUpdater_Lib
                         Console.ForegroundColor = ConsoleColor.DarkCyan;
                     }
                 }
+            }
+        }
+
+        private static CompressionAlgorithm GetAlg(long size)
+        {
+            if (size < 1024 * 1024)
+            {
+                return CompressionAlgorithm.LZX;
+            }
+            else if (size < 10 * 1024 * 1024)
+            {
+                return CompressionAlgorithm.XPRESS16K;
+            }
+            else if (size < 40 * 1024 * 1024)
+            {
+                return CompressionAlgorithm.XPRESS8K;
+            }
+            else
+            {
+                return CompressionAlgorithm.XPRESS4K;
             }
         }
     }

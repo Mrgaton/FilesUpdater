@@ -19,8 +19,9 @@ namespace FilesUpdater_Lib
 
         public static string InstallPath { get; set; }
 
+        public static string[] ExcludedExtensions { get; set; } = [];
         public static string[] ExcludedFiles { get; set; } = [];
-        public static string[] ExcludedFolders { get; set; } = [];
+        public static string[] ExcludedDirectories { get; set; } = [];
 
         //public IDictionary<string, string> Env { get; set; } = new Dictionary<string, string>() { { "example", "1234" } };
 
@@ -42,12 +43,17 @@ namespace FilesUpdater_Lib
 
                 InstallPath = Environment.ExpandEnvironmentVariables(reader.GetValue("InstallPath"));
 
+                ExcludedExtensions = CleanPaths(ParseArray(reader.GetValue("ExcludedExtensions").ToLower()));
                 ExcludedFiles = CleanPaths(ParseArray(reader.GetValue("ExcludedFiles").ToLower()).Union(Utils.StaticExcludedFiles));
-                ExcludedFolders = CleanPaths(ParseArray(reader.GetValue("ExcludedFolders").ToLower()).Union(Utils.StaticExcludedFolders));
+                ExcludedDirectories = CleanPaths(ParseArray(reader.GetValue("ExcludedDirectories").ToLower()).Union(Utils.StaticExcludedDirectories));
+
                 //config.ExcludedExtensions=ParseArray(ReadIni("ExcludedExtensions", file));
+
                 Loaded = true;
             }
-            catch (Exception ex) { Console.Error.WriteLine(ex.ToString()); }
+            catch (Exception ex) {
+                Console.Error.WriteLine(ex.ToString()); 
+            }
         }
 
         private static string[] CleanPaths(IEnumerable<string> arr) => arr.Select(f => '\\' + f.Replace('/', '\\').Trim('\\').ToLower()).ToArray(); // .Concat((Compiler.UserConfig ?? FilesChecker.UserConfig).ExcludedFiles)

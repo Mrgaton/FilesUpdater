@@ -33,6 +33,7 @@ namespace FilesUpdater_Lib
             //string updaterPath = Path.Combine(UserConfigStruct.InstallPath, UserConfigStruct.UpdaterFile);
 
             //ConfigStructure config = JsonConvert.DeserializeObject<ConfigStructure>(File.ReadAllText(Path.Combine(UserConfig.InstallPath, Helper.OutputFolder, Helper.ConfigFileName)));
+            ConsoleHelper.WriteLine(AnsiColors.LightGray, '[', AnsiColors.Silver, "Info", AnsiColors.LightGray, ']', AnsiColors.Cyan, " Fetching");
 
             ConfigStructure config = ServerHelper.FetchConfig();
 
@@ -73,7 +74,7 @@ namespace FilesUpdater_Lib
 
                 try
                 {
-                    string filePath = Path.Combine(UserConfigStruct.InstallPath, file);
+                    string filePath = Path.Combine(UserConfigStruct.InstallPath, file.Key);
 
                     FileInfo info = File.Exists(filePath) ? new FileInfo(filePath) : null;
 
@@ -81,9 +82,10 @@ namespace FilesUpdater_Lib
                         AnsiColors.LightGray, '[',
                         AnsiColors.BrightGreen, Math.Round((index / (double)fileCount) * 100, 1).ToString("0.0"), '%',
                         AnsiColors.LightGray, "] ",
-                        AnsiColors.Silver, file);
+                        AnsiColors.Silver, file.Key);
 
-                    ServerHelper.DownloadFile(file, filePath);
+                    ServerHelper.DownloadFile(file.Key, filePath, file.Value.Size);
+
 
                     if (info == null)
                     {
@@ -94,7 +96,7 @@ namespace FilesUpdater_Lib
                         info.Refresh();
                     }
 
-                    FileStruct remoteData = config.Files[file];
+                    FileStruct remoteData = config.Files[file.Key];
                     FileStruct localData = new FileStruct()
                     {
                         LastModified = info.LastWriteTime.Ticks,
@@ -102,11 +104,12 @@ namespace FilesUpdater_Lib
                         Hash = remoteData.Hash
                     };
 
-                    localConfig.Files[file] = localData;
+                    localConfig.Files[file.Key] = localData;
                 }
                 catch (AggregateException ex)
                 {
                     Exception innerEx = ex.InnerException;
+
                     while (innerEx != null)
                     {
                         Console.WriteLine(AnsiColors.Red + $"Inner exception: {innerEx.Message}");
@@ -135,9 +138,9 @@ namespace FilesUpdater_Lib
             File.WriteAllBytes(LocalConfigPath, Utils.SerealizeJson(localConfig));
         }
 
-        public static string[] GetFilesToFix(ConfigStructure serverConfig, LocalConfigStructure localConfig)
+        public static KeyValuePair<string, FileStruct>[] GetFilesToFix(ConfigStructure serverConfig, LocalConfigStructure localConfig)
         {
-            List<string> filesToFix = [];
+            List<KeyValuePair<string, FileStruct>> filesToFix = [];
 
             bool checkedFiles = false;
 
@@ -152,7 +155,8 @@ namespace FilesUpdater_Lib
                 string filePath = Path.Combine(UserConfigStruct.InstallPath, file);
                 bool fileExist = File.Exists(filePath);
 
-                FileInfo info = fileExist ? new FileInfo(filePath) : null;
+                FileInfo? info = fileExist ? new FileInfo(filePath) : null;
+
                 FileStruct remoteData = serverConfig.Files[file];
                 FileStruct localData = null;
 
@@ -182,7 +186,7 @@ namespace FilesUpdater_Lib
                         }
                     }
 
-                    filesToFix.Add(file);
+                    filesToFix.Add(keyPair);
                 }
             });
 

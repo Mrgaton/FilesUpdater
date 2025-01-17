@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Threading.Tasks;
 
 namespace FilesUpdater_Lib
@@ -11,13 +12,100 @@ namespace FilesUpdater_Lib
     {
         public static void Compile(string? path = null)
         {
+            string tarjetPath = path ?? UserConfigStruct.InstallPath;
+            string outputPath = Path.Combine(tarjetPath, Utils.OutputFolder);
+
+            if (!UserConfigStruct.Loaded) Utils.ThrowNullConfig();
+
+            if (!Directory.Exists(outputPath)) Directory.CreateDirectory(outputPath);
+
+            ConfigStructure cs = new ConfigStructure();
+
+            Utils.RemoveUnmatchingFiles(Utils.GetDirFiles(tarjetPath), outputPath);
+            Dictionary<string, FileStruct> filesStruct = new Dictionary<string, FileStruct>();
+
+            string structurePath = Path.Combine(outputPath, Utils.ConfigFileName);
+
+            var oldSnapshot = File.Exists(structurePath) ? Utils.DeserealizeJson<ConfigStructure>(File.ReadAllBytes(structurePath)) : null;
+
+            Parallel.ForEach(Utils.GetDirFiles(tarjetPath), new ParallelOptions() { MaxDegreeOfParallelism = Environment.ProcessorCount }, relativePath =>
+            {
+                string filePath = Path.Combine(tarjetPath, relativePath);
+
+                if (!File.Exists(filePath))
+                {
+                    Console.WriteLine("Fatal error "  + filePath + " not found.");
+                    return;
+                }
+
+                Console.WriteLine("Hashing [" + relativePath + "]");
+
+                uint currentHash = Hasher.Hash(filePath); ;
+
+                FileStruct? fileStruct = null;
+
+                //Console.WriteLine((oldSnapshot == null) + "||" + !oldSnapshot.Files.ContainsKey(relativePath) +"||"+ (oldSnapshot.Files.TryGetValue(relativePath, out fileStruct) && currentHash != fileStruct.Hash));
+
+                if (oldSnapshot == null || !oldSnapshot.Files.ContainsKey(relativePath) || currentHash != (fileStruct = oldSnapshot.Files[relativePath]).Hash)
+                {
+                    string outputPath = Path.Combine(tarjetPath, Utils.OutputFolder, relativePath + Utils.PackedExtension).ToLower();
+
+                    string outputFolder = Path.GetDirectoryName(outputPath);
+
+                    if (!Directory.Exists(outputFolder)) Directory.CreateDirectory(outputFolder);
+
+                    Console.WriteLine("Compressing [" + relativePath + "]");
+
+                    CompressFile(filePath, outputPath);
+
+                    fileStruct = null;
+                }
+
+                long fileLength = fileStruct != null ? fileStruct.Size : (new FileInfo(filePath)).Length;
+
+                filesStruct.Add(relativePath, new FileStruct()
+                {
+                    Hash = currentHash,
+                    Size = fileLength
+                });
+            });
+
+            cs.Files = filesStruct;
+
+            if (filesStruct.Any(fs => string.IsNullOrWhiteSpace(fs.Key) || fs.Value == null)) throw new InvalidDataException();
+
+            Console.WriteLine(JsonConvert.SerializeObject(cs));
+
+            File.WriteAllBytes(structurePath, Utils.SerealizeJson(cs));
+        }
+        /*private static FileStruct Add(string path)
+        {
+            currentHash = Hasher.Hash(filePath);
+
+            string outputPath = Path.Combine(path ?? UserConfigStruct.InstallPath, Utils.OutputFolder, relativePath + Utils.PackedExtension).ToLower();
+
+            string outputFolder = Path.GetDirectoryName(outputPath);
+
+            if (!Directory.Exists(outputFolder)) Directory.CreateDirectory(outputFolder);
+
+            Console.WriteLine("Compressing [" + relativePath + "]");
+
+            CompressFile(filePath, outputPath);
+
+            return new FileStruct()
+            {
+                Hash = currentHash,
+                Size = fileLength
+            };
+        }
+
+        public static void Compile(string? path = null)
+        {
             if (!UserConfigStruct.Loaded) Utils.ThrowNullConfig();
 
             Console.WriteLine();
 
             ConfigStructure cs = new ConfigStructure();
-
-            cs.Revision++;
 
             string tarjetFolder = Path.Combine(UserConfigStruct.InstallPath, Utils.OutputFolder);
             string outFolder = Path.GetFullPath(Path.Combine(".\\", Utils.OutputFolder));
@@ -42,15 +130,20 @@ namespace FilesUpdater_Lib
                     return;
                 }
 
-                uint currentHash = Hasher.Hash(filePath);
+                uint currentHash = Hasher.Hash(filePath); ;
 
                 FileStruct? fileStruct = null;
 
                 //Console.WriteLine((oldSnapshot == null) + "||" + !oldSnapshot.Files.ContainsKey(relativePath) +"||"+ (oldSnapshot.Files.TryGetValue(relativePath, out fileStruct) && currentHash != fileStruct.Hash));
 
-                if (oldSnapshot == null || !oldSnapshot.Files.ContainsKey(relativePath) || (oldSnapshot.Files.TryGetValue(relativePath, out fileStruct) && currentHash != fileStruct.Hash))
+                if (oldSnapshot == null || !oldSnapshot.Files.ContainsKey(relativePath) || currentHash != oldSnapshot.Files[relativePath].Hash)
                 {
+                    Console.WriteLine("Hashing [" + relativePath + "]");
+
+                    currentHash = Hasher.Hash(filePath);
+
                     string outputPath = Path.Combine(path ?? UserConfigStruct.InstallPath, Utils.OutputFolder, relativePath + Utils.PackedExtension).ToLower();
+
                     string outputFolder = Path.GetDirectoryName(outputPath);
 
                     if (!Directory.Exists(outputFolder)) Directory.CreateDirectory(outputFolder);
@@ -58,8 +151,6 @@ namespace FilesUpdater_Lib
                     Console.WriteLine("Compressing [" + relativePath + "]");
 
                     CompressFile(filePath, outputPath);
-
-                    Console.WriteLine("Hashing [" + relativePath + "]");
                 }
 
                 long fileLength = fileStruct != null ? fileStruct.Size : (new FileInfo(filePath)).Length;
@@ -73,10 +164,12 @@ namespace FilesUpdater_Lib
 
             cs.Files = filesStruct;
 
+            if (filesStruct.Any(fs => string.IsNullOrWhiteSpace(fs.Key) || fs.Value == null)) throw new InvalidDataException();
+
             Console.WriteLine(JsonConvert.SerializeObject(cs));
 
             File.WriteAllBytes(structurePath, Utils.SerealizeJson(cs));
-        }
+        }*/
 
         public static void CompressFile(string sourceFile, string destinationFile)
         {
