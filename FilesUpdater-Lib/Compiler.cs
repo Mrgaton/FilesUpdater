@@ -1,4 +1,6 @@
-﻿using Newtonsoft.Json;
+﻿//#define Parallel
+
+using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -28,13 +30,18 @@ namespace FilesUpdater_Lib
 
             var oldSnapshot = File.Exists(structurePath) ? Utils.DeserealizeJson<ConfigStructure>(File.ReadAllBytes(structurePath)) : null;
 
+#if Parallel
             Parallel.ForEach(Utils.GetDirFiles(tarjetPath), new ParallelOptions() { MaxDegreeOfParallelism = Environment.ProcessorCount }, relativePath =>
             {
+#else
+            foreach (string relativePath in Utils.GetDirFiles(tarjetPath)) 
+            {
+#endif
                 string filePath = Path.Combine(tarjetPath, relativePath);
 
                 if (!File.Exists(filePath))
                 {
-                    Console.WriteLine("Fatal error "  + filePath + " not found.");
+                    Console.WriteLine("Fatal error " + filePath + " not found.");
                     return;
                 }
 
@@ -48,15 +55,15 @@ namespace FilesUpdater_Lib
 
                 if (oldSnapshot == null || !oldSnapshot.Files.ContainsKey(relativePath) || currentHash != (fileStruct = oldSnapshot.Files[relativePath]).Hash)
                 {
-                    string outputPath = Path.Combine(tarjetPath, Utils.OutputFolder, relativePath + Utils.PackedExtension).ToLower();
+                    string packedPath = Path.Combine(tarjetPath, Utils.OutputFolder, relativePath + Utils.PackedExtension).ToLower();
 
-                    string outputFolder = Path.GetDirectoryName(outputPath);
+                    string outputFolder = Path.GetDirectoryName(packedPath);
 
                     if (!Directory.Exists(outputFolder)) Directory.CreateDirectory(outputFolder);
 
                     Console.WriteLine("Compressing [" + relativePath + "]");
 
-                    CompressFile(filePath, outputPath);
+                    CompressFile(filePath, packedPath);
 
                     fileStruct = null;
                 }
@@ -68,9 +75,12 @@ namespace FilesUpdater_Lib
                     Hash = currentHash,
                     Size = fileLength
                 });
+#if Parallel
             });
-
-            cs.Files = filesStruct;
+#else
+            }
+#endif
+                cs.Files = filesStruct;
 
             if (filesStruct.Any(fs => string.IsNullOrWhiteSpace(fs.Key) || fs.Value == null)) throw new InvalidDataException();
 
