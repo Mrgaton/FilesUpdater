@@ -1,9 +1,9 @@
 ﻿using Force.Crc32;
 using System.IO;
 
-namespace FilesUpdater_Lib
+namespace FilesUpdaterLib
 {
-    internal class Hasher
+    internal static class Hasher
     {
         public const int BufferSize = 16 * 1024 * 1024;
 

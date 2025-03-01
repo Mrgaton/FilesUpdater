@@ -1,14 +1,14 @@
-﻿using FilesUpdater_Lib.Helper;
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace FilesUpdater_Lib
+namespace FilesUpdaterLib
 {
     public static class UserConfigStruct
     {
         public static bool Loaded { get; set; } = false;
         public static string ServerEndpoint { get; set; } = "https://example.com/example/.udp/";
+        public static string RuntimeVer { get; set; } = "https://example.com/example/.udp/";
 
         public static string ProyectName { get; set; }
 
@@ -34,6 +34,7 @@ namespace FilesUpdater_Lib
                 var reader = new IniReader(data);
 
                 ProyectName = reader.GetValue("ProyectName");
+                RuntimeVer = reader.GetValue("RuntimeVer");
                 ServerEndpoint = reader.GetValue("ServerEndpoint");
 
                 UpdaterFile = reader.GetValue("UpdaterFile");
@@ -51,8 +52,9 @@ namespace FilesUpdater_Lib
 
                 Loaded = true;
             }
-            catch (Exception ex) {
-                Console.Error.WriteLine(ex.ToString()); 
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine(ex.ToString());
             }
         }
 

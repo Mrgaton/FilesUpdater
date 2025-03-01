@@ -1,14 +1,13 @@
 ﻿//#define Parallel
 
-using Newtonsoft.Json;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
-using System.Threading.Tasks;
 
-namespace FilesUpdater_Lib
+namespace FilesUpdaterLib
 {
     public static class Compiler
     {
@@ -24,17 +23,25 @@ namespace FilesUpdater_Lib
             ConfigStructure cs = new ConfigStructure();
 
             Utils.RemoveUnmatchingFiles(Utils.GetDirFiles(tarjetPath), outputPath);
-            Dictionary<string, FileStruct> filesStruct = new Dictionary<string, FileStruct>();
+            ConcurrentDictionary<string, FileStruct> filesStruct = new ConcurrentDictionary<string, FileStruct>();
 
             string structurePath = Path.Combine(outputPath, Utils.ConfigFileName);
 
-            var oldSnapshot = File.Exists(structurePath) ? Utils.DeserealizeJson<ConfigStructure>(File.ReadAllBytes(structurePath)) : null;
+            ConfigStructure oldSnapshot = null;
+
+            if (File.Exists(structurePath))
+            {
+                using (FileStream fs = File.OpenRead(structurePath))
+                {
+                    oldSnapshot = Utils.Deserialize(fs);
+                }
+            }
 
 #if Parallel
             Parallel.ForEach(Utils.GetDirFiles(tarjetPath), new ParallelOptions() { MaxDegreeOfParallelism = Environment.ProcessorCount }, relativePath =>
             {
 #else
-            foreach (string relativePath in Utils.GetDirFiles(tarjetPath)) 
+            foreach (string relativePath in Utils.GetDirFiles(tarjetPath))
             {
 #endif
                 string filePath = Path.Combine(tarjetPath, relativePath);
@@ -47,7 +54,7 @@ namespace FilesUpdater_Lib
 
                 Console.WriteLine("Hashing [" + relativePath + "]");
 
-                uint currentHash = Hasher.Hash(filePath); ;
+                uint currentHash = Hasher.Hash(filePath);
 
                 FileStruct? fileStruct = null;
 
@@ -70,7 +77,7 @@ namespace FilesUpdater_Lib
 
                 long fileLength = fileStruct != null ? fileStruct.Size : (new FileInfo(filePath)).Length;
 
-                filesStruct.Add(relativePath, new FileStruct()
+                filesStruct.TryAdd(relativePath, new FileStruct()
                 {
                     Hash = currentHash,
                     Size = fileLength
@@ -80,14 +87,22 @@ namespace FilesUpdater_Lib
 #else
             }
 #endif
-                cs.Files = filesStruct;
+            cs.Files = new Dictionary<string, FileStruct>(filesStruct);
 
             if (filesStruct.Any(fs => string.IsNullOrWhiteSpace(fs.Key) || fs.Value == null)) throw new InvalidDataException();
 
-            Console.WriteLine(JsonConvert.SerializeObject(cs));
+            using (FileStream fs = File.OpenWrite(structurePath))
+            {
+                fs.SetLength(0);
 
-            File.WriteAllBytes(structurePath, Utils.SerealizeJson(cs));
+                Utils.Serialize(fs, cs);
+            }
+
+            // Console.WriteLine(JsonConvert.SerializeObject(cs));
+
+            //File.WriteAllBytes(structurePath, Utils.SerealizeJson(cs));
         }
+
         /*private static FileStruct Add(string path)
         {
             currentHash = Hasher.Hash(filePath);

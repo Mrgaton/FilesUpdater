@@ -1,5 +1,4 @@
-﻿using Newtonsoft.Json;
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -7,7 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using static AnsiHelper;
 
-namespace FilesUpdater_Lib
+namespace FilesUpdaterLib
 {
     public static class FilesChecker
     {
@@ -40,17 +39,21 @@ namespace FilesUpdater_Lib
             Console.SetCursorPosition(0, Console.CursorTop);
             ConsoleHelper.WriteLine(AnsiColors.LightGray, '[', AnsiColors.Silver, "Info", AnsiColors.LightGray, ']', AnsiColors.Orange, " Starting checks\t\n");
 
-            LocalConfigStructure localConfig;
+            ConfigStructure localConfig = new ConfigStructure();
 
             try
             {
-                localConfig = File.Exists(LocalConfigPath) ? Utils.DeserealizeJson<LocalConfigStructure>(File.ReadAllBytes(LocalConfigPath)) : new LocalConfigStructure();
+                if (File.Exists(LocalConfigPath))
+                {
+                    using (FileStream fs = File.Open(LocalConfigPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                    {
+                        localConfig = Utils.Deserialize(fs);
+                    }
+                }
             }
             catch
             {
                 if (File.Exists(LocalConfigPath)) File.Delete(LocalConfigPath);
-
-                localConfig = new LocalConfigStructure();
             }
 
             if (localConfig.Files == null) localConfig.Files = [];
@@ -84,8 +87,7 @@ namespace FilesUpdater_Lib
                         AnsiColors.LightGray, "] ",
                         AnsiColors.Silver, file.Key);
 
-                    ServerHelper.DownloadFile(file.Key, filePath, file.Value.Size);
-
+                    ServerHelper.DownloadFile(file.Key, filePath, true, file.Value.Size);
 
                     if (info == null)
                     {
@@ -135,17 +137,22 @@ namespace FilesUpdater_Lib
                 Console.WriteLine();
             }
 
-            File.WriteAllBytes(LocalConfigPath, Utils.SerealizeJson(localConfig));
+            using (FileStream fs = File.Open(LocalConfigPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite))
+            {
+                fs.SetLength(0);
+
+                Utils.Serialize(fs, localConfig);
+            }
         }
 
-        public static KeyValuePair<string, FileStruct>[] GetFilesToFix(ConfigStructure serverConfig, LocalConfigStructure localConfig)
+        public static KeyValuePair<string, FileStruct>[] GetFilesToFix(ConfigStructure serverConfig, ConfigStructure localConfig)
         {
             List<KeyValuePair<string, FileStruct>> filesToFix = [];
 
             bool checkedFiles = false;
 
 #if DEBUG
-            Console.WriteLine(JsonConvert.SerializeObject(serverConfig));
+            //Console.WriteLine(JsonConvert.SerializeObject(serverConfig));
 #endif
 
             Parallel.ForEach(serverConfig.Files.OrderByDescending(c => c.Value.Size), new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Math.Min(Environment.ProcessorCount, 8)) }, keyPair =>

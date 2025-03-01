@@ -1,7 +1,7 @@
 ﻿using System;
 using static AnsiHelper;
 
-namespace FilesUpdater_Lib
+namespace FilesUpdaterLib
 {
     public static class ConsoleHelper
     {

@@ -1,9 +1,10 @@
-﻿using Newtonsoft.Json;
+﻿using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.IO;
-using System.Text;
+using System.Linq;
 
-namespace FilesUpdater_Lib
+namespace FilesUpdaterLib
 {
     public class ConfigStructure
     {
@@ -13,39 +14,170 @@ namespace FilesUpdater_Lib
         [JsonProperty("r")]
         public int Revision { get; set; }*/
 
-        [JsonProperty("f")]
         public Dictionary<string, FileStruct> Files { get; set; }
 
-        public byte[] Compile()
+        private static Dictionary<string, object> BuildNestedCollection(Dictionary<string, FileStruct> files)
         {
-            using(MemoryStream ms = new MemoryStream())
+            return files.Keys.Aggregate(new Dictionary<string, object>(), (dict, path) =>
             {
-                using (BinaryWriter br = new BinaryWriter(ms, Encoding.UTF8))
-                {
-                    br.Write((ushort)Files.Count);
+                var parts = path.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
 
-                    foreach(var f in Files)
+                IDictionary<string, object> current = dict;
+
+                for (int i = 0; i < parts.Length; i++)
+                {
+                    var part = parts[i];
+
+                    if (i == parts.Length - 1)
                     {
-                        br.Write(f.Key);
-                        br.Write(f.Value.Hash);
-                        br.Write(f.Value.Size);
+                        if (!current.ContainsKey(part))
+                            current.Add(part, files[path]);
+                    }
+                    else
+                    {
+                        if (!current.ContainsKey(part))
+                            current.Add(part, new Dictionary<string, object>());
+
+                        current = (Dictionary<string, object>)current[part];
                     }
                 }
+                return dict;
+            });
+        }
 
-                return ms.ToArray();
+        public static ConfigStructure Decode(BinaryReader br)
+        {
+            var config = new ConfigStructure();
+
+            config.Files = new();
+
+            Flatten(DecodeNest(br), "", config.Files);
+
+            /*foreach(var e in config.Files)
+            {
+                Console.WriteLine(e.Key);
+            }*/
+
+            return config;
+        }
+
+        private static void Flatten(Dictionary<string, object> nested, string currentPath, Dictionary<string, FileStruct> flat)
+        {
+            foreach (var kvp in nested)
+            {
+                string path = string.IsNullOrEmpty(currentPath) ? kvp.Key : currentPath + "\\" + kvp.Key;
+
+                if (kvp.Value is Dictionary<string, object> childDict)
+                {
+                    Flatten(childDict, path, flat);
+                }
+                else if (kvp.Value is FileStruct file)
+                {
+                    flat[path] = file;
+                }
+            }
+        }
+
+        private static Dictionary<string, object> DecodeNest(BinaryReader br)
+        {
+            ushort count = br.ReadUInt16();
+
+            var dict = new Dictionary<string, object>();
+
+            for (int i = 0; i < count; i++)
+            {
+                // Read the key (string)
+                string key = br.ReadString();
+                // Read the bool flag that tells us if the value is a nested dictionary
+                bool isNested = br.ReadBoolean();
+                if (isNested)
+                {
+                    // Recursively decode the nested dictionary
+                    dict.Add(key, DecodeNest(br));
+                }
+                else
+                {
+                    // Otherwise, decode the FileStruct
+                    dict.Add(key, FileStruct.Decode(br));
+                }
+            }
+            return dict;
+        }
+
+        /*public void wr(Dictionary<string, object> ob, string parent = "")
+        {
+            foreach(var e  in ob)
+            {
+                Console.WriteLine(parent + "\\"+ e.Key + ", " + (e.Value?.GetType()));
+
+                if (e.Value is IDictionary)
+                {
+                    wr((Dictionary<string,object>)e.Value, parent + "\\"+ e.Key);
+                }
+            }
+        }*/
+
+        public void Encode(BinaryWriter bw)
+        {
+            var we = BuildNestedCollection(this.Files);
+
+            //wr(we);
+
+            EncodeNest(bw, we);
+        }
+
+        private void EncodeNest(BinaryWriter bw, Dictionary<string, object> d)
+        {
+            bw.Write((ushort)d.Count);
+
+            foreach (var e in d)
+            {
+                bw.Write(e.Key);
+
+                if (e.Value is IDictionary)
+                {
+                    bw.Write(true);
+                    EncodeNest(bw, (Dictionary<string, object>)e.Value);
+                }
+                else
+                {
+                    bw.Write(false);
+                    ((FileStruct)e.Value).Encode(bw);
+                }
             }
         }
     }
 
     public class FileStruct
     {
-        [JsonProperty("h")]
         public uint Hash { get; set; }
-
-        [JsonProperty("s")]
         public long Size { get; set; }
-
-        [JsonProperty("l", NullValueHandling = NullValueHandling.Ignore)]
         public long? LastModified { get; set; }
+
+        public static FileStruct Decode(BinaryReader br)
+        {
+            var fs = new FileStruct();
+            fs.Hash = br.ReadUInt32();
+            fs.Size = br.ReadInt64();
+
+            if (br.ReadBoolean())
+            {
+                fs.LastModified = br.ReadInt64();
+            }
+            //fs.LastModified = br.ReadInt64();
+            return fs;
+        }
+
+        public void Encode(BinaryWriter bw)
+        {
+            bw.Write(Hash);
+            bw.Write(Size);
+            bw.Write(LastModified != null);
+
+            if (LastModified != null)
+            {
+                bw.Write((long)LastModified);
+            }
+        }
     }
 }

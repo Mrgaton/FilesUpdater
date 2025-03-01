@@ -1,73 +1,93 @@
-﻿using System.Collections.Generic;
+﻿using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 
-namespace FilesUpdater_Lib.Helper
+public class IniReader
 {
-    public class IniReader
+    private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, string>> Spaces = [];
+
+    public string DefaultSpace { get; set; } = "config";
+
+    public IniReader(string data)
     {
-        private readonly Dictionary<string, Dictionary<string, string>> Spaces = [];
+        string currentSpace = "";
 
-        public string DefaultSpace { get; set; } = "userconfig";
+        Dictionary<string, string> values = [];
 
-        public IniReader(string data)
+        foreach (var line in data.Split('\n').Select(l => l.Trim()).Where(l => !string.IsNullOrEmpty(l)))
         {
-            string currentSpace = "";
-
-            Dictionary<string, string> values = [];
-
-            foreach (var line in data.Split('\n').Select(l => l.Trim()).Where(l => !string.IsNullOrEmpty(l)))
+            if (line[0] == ';') continue;
+            if (line[0] == '[' && line[line.Length - 1] == ']')
             {
-                if (line[0] == ';') continue;
-                if (line[0] == '[' && line[line.Length - 1] == ']')
+                if (!string.IsNullOrEmpty(currentSpace))
                 {
-                    if (!string.IsNullOrEmpty(currentSpace))
-                    {
-                        this.Spaces.Add(currentSpace, values);
-                        values.Clear();
-                    }
-
-                    currentSpace = line.Substring(1, line.Length - 2).ToLower();
-                    continue;
+                    this.Spaces.TryAdd(currentSpace, new(values));
+                    values.Clear();
                 }
 
-                int index = line.IndexOf('=');
-
-                if (index == -1) continue;
-
-                string key = line.Substring(0, index);
-                string value = line.Substring(index + 1);
-
-                values.Add(key.ToLower(), value);
+                currentSpace = line.Substring(1, line.Length - 2).ToLower();
+                continue;
             }
 
-            this.Spaces.Add(currentSpace, values);
+            int index = line.IndexOf('=');
+
+            if (index == -1) continue;
+
+            string key = line.Substring(0, index);
+            string value = line.Substring(index + 1);
+
+            values.Add(key.ToLower(), value);
         }
 
-        public string Serealize()
-        {
-            StringBuilder sb = new StringBuilder();
+        this.Spaces.TryAdd(currentSpace, new(values));
+    }
 
-            foreach (var nmpsc in this.Spaces)
+    public string Serealize()
+    {
+        StringBuilder sb = new StringBuilder();
+
+        foreach (var nmpsc in this.Spaces)
+        {
+            if (string.IsNullOrWhiteSpace(nmpsc.Key)) continue;
+
+            sb.AppendLine('[' + nmpsc.Key + ']');
+
+            foreach (var dict in nmpsc.Value)
             {
-                sb.AppendLine('[' + nmpsc.Key + ']');
-
-                foreach (var dict in nmpsc.Value)
-                {
-                    sb.AppendLine(dict.Key + '=' + dict.Value);
-                }
-
-                sb.AppendLine();
+                sb.AppendLine(dict.Key + '=' + dict.Value);
             }
 
-            return sb.ToString();
+            sb.AppendLine();
         }
 
-        public string GetValue(string key) => GetValue(DefaultSpace, key);
+        return sb.ToString();
+    }
 
-        public string GetValue(string nameSpace, string key)
+    public void SetValue(string key, string value) => SetValue(DefaultSpace, key, value);
+
+    public void SetValue(string nameSpace, string key, string value)
+    {
+        if (!this.Spaces.ContainsKey(nameSpace.ToLower()))
         {
-            return this.Spaces[nameSpace.ToLower()][key.ToLower()];
+            this.Spaces.TryAdd(nameSpace, new());
         }
+
+        this.Spaces[nameSpace][key] = value;
+    }
+
+    public string? GetValue(string key) => GetValue(DefaultSpace, key);
+
+    public string? GetValue(string nameSpace, string key)
+    {
+        if (this.Spaces.TryGetValue(nameSpace.ToLower(), out var dict))
+        {
+            if (dict.TryGetValue(key.ToLower(), out var val))
+            {
+                return val;
+            }
+        }
+
+        return null;
     }
 }

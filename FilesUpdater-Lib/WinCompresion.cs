@@ -2,7 +2,7 @@
 using System.IO;
 using System.Runtime.InteropServices;
 
-namespace FilesUpdater_Lib
+namespace FilesUpdaterLib
 {
     internal class WinCompresion
     {

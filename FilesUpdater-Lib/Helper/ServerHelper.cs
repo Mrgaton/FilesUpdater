@@ -3,9 +3,9 @@ using System.IO;
 using System.IO.Compression;
 using System.Net.Http;
 using static AnsiHelper;
-using static FilesUpdater_Lib.WinCompresion;
+using static FilesUpdaterLib.WinCompresion;
 
-namespace FilesUpdater_Lib
+namespace FilesUpdaterLib
 {
     public static class ServerHelper
     {
@@ -13,9 +13,12 @@ namespace FilesUpdater_Lib
         {
             AutomaticDecompression = System.Net.DecompressionMethods.None,
             AllowAutoRedirect = true,
-            SslProtocols = System.Security.Authentication.SslProtocols.Tls12 | System.Security.Authentication.SslProtocols.Tls11,
-            MaxAutomaticRedirections = 10
-        });
+            SslProtocols = System.Security.Authentication.SslProtocols.Tls12,
+            MaxAutomaticRedirections = 10,
+        })
+        {
+            DefaultRequestHeaders = { },
+        };
 
         private static string BaseUrl = UserConfigStruct.ServerEndpoint.TrimEnd('/') + '/';
 
@@ -25,14 +28,20 @@ namespace FilesUpdater_Lib
             {
                 using (HttpResponseMessage res = client.SendAsync(req).Result)
                 {
-                    byte[] data = res.Content.ReadAsByteArrayAsync().Result;
+                    //byte[] data = res.Content.ReadAsByteArrayAsync().Result;
 
-                    return Utils.DeserealizeJson<ConfigStructure>(data);
+                    //return Utils.DeserealizeJson<ConfigStructure>(data);
+                    //return Utils.Deserialize(new MemoryStream(data));
+
+                    using (var s = res.Content.ReadAsStreamAsync().Result)
+                    {
+                        return Utils.Deserialize(s);
+                    }
                 }
             }
         }
 
-        public static void DownloadFile(string relativePath, string outPath, long length = 0)
+        public static void DownloadFile(string relativePath, string outPath, bool decompress = true, long length = 0)
         {
             string directory = Path.GetDirectoryName(outPath);
 
@@ -50,15 +59,21 @@ namespace FilesUpdater_Lib
 
                         using (FileStream fileStream = new FileStream(outPath, FileMode.OpenOrCreate, FileAccess.ReadWrite))
                         {
-                            using (DeflateStream compressionStream = new DeflateStream(stream, CompressionMode.Decompress, true))
+                            if (decompress)
                             {
-                                compressionStream.CopyTo(fileStream);
+                                using (DeflateStream compressionStream = new DeflateStream(stream, CompressionMode.Decompress, true))
+                                {
+                                    compressionStream.CopyTo(fileStream);
+                                }
+                            }
+                            else
+                            {
+                                stream.CopyTo(fileStream);
                             }
 
                             fileStream.Flush();
 
                             if (length > 0) fileStream.SetLength(length);
-
 
                             WinCompresion.WOFCompressFile(fileStream.SafeFileHandle.DangerousGetHandle(), GetAlg(fileStream.Length));
 
