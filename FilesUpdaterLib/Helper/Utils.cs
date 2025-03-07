@@ -48,10 +48,12 @@ namespace FilesUpdaterLib
                 if (UserConfigStruct.ExcludedExtensions.Any(f => file.EndsWith(f, StringComparison.InvariantCultureIgnoreCase)))
                     continue;
 
+                Console.WriteLine(string.Join("; ", UserConfigStruct.ExcludedExtensions));
+
                 if (UserConfigStruct.ExcludedFiles.Any(f => file.EndsWith(f, StringComparison.InvariantCultureIgnoreCase)))
                     continue;
 
-                string filePath = file.Replace((rootDir ?? dir), "").TrimStart('\\');
+                string filePath = file.Replace(rootDir ?? dir, "").TrimStart('\\');
 
                 if (filePath.EndsWith(PackedExtension, StringComparison.InvariantCultureIgnoreCase)) filePath = filePath.Substring(0, filePath.Length - Utils.PackedExtension.Length);
 
@@ -69,18 +71,15 @@ namespace FilesUpdaterLib
                 }
             }
 
-            if (DeleteEmptyDirectories && files.Count == 0 && Directory.GetDirectories(dir).Length == 0)
+            if (DeleteEmptyDirectories && files.Count == 0 && Directory.GetDirectories(dir).Length == 0 && !UserConfigStruct.ExcludedDirectories.Any(d => dir.EndsWith(d, StringComparison.InvariantCultureIgnoreCase)))
             {
-                if (!UserConfigStruct.ExcludedDirectories.Any(d => dir.EndsWith(d, StringComparison.InvariantCultureIgnoreCase)))
-                {
-                    Directory.Delete(dir);
-                }
+                Directory.Delete(dir);
             }
 
             return files.ToArray();
         }
 
-        public static int RemoveUnmatchingFiles(string[] paths, string directory)
+        public static int RemoveUnmatchingFiles(IEnumerable<string> paths, string directory)
         {
             int filesRemoved = 0;
 
@@ -112,37 +111,13 @@ namespace FilesUpdaterLib
 
         public static void Serialize(Stream s, ConfigStructure c)
         {
-            // Wrap the underlying stream with XorStream so that
-            // data coming from the compressor gets XORed.
             using (var xs = new XorStream(s, ByteArrayExtensions.DefaultKey))
-            // Now compress the data; this compresses the output of c.Encode,
-            // then writes the compressed bytes to the XOR layer.
             using (var deflate = new DeflateStream(s, CompressionMode.Compress))
             using (var bw = new BinaryWriter(deflate, Encoding.UTF8, true))
             {
                 c.Encode(bw);
             }
         }
-
-        /*public static ConfigStructure Deserealize(Stream s)
-        {
-            using (MemoryStream decompressedStream = new MemoryStream())
-            {
-                using (var xs = new XorStream(s, ByteArrayExtensions.DefaultKey))
-                using (DeflateStream deflateStream = new DeflateStream(xs, CompressionMode.Decompress,true))
-                {
-                    deflateStream.CopyTo(decompressedStream);
-                }
-
-                decompressedStream.Position = 0;
-
-                using (BinaryReader br = new BinaryReader(decompressedStream))
-                {
-                    return ConfigStructure.Decode(br);
-                }
-            }
-        }*/
-
         public static ConfigStructure Deserialize(Stream s)
         {
             using (var xs = new XorStream(s, ByteArrayExtensions.DefaultKey))

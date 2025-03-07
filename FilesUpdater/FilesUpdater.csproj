@@ -9,10 +9,11 @@
     <OutputType>Exe</OutputType>
     <RootNamespace>FilesUpdater</RootNamespace>
     <AssemblyName>FilesUpdater</AssemblyName>
-    <TargetFrameworkVersion>v4.8.1</TargetFrameworkVersion>
+    <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
     <FileAlignment>512</FileAlignment>
     <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
     <Deterministic>true</Deterministic>
+    <TargetFrameworkProfile />
   </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
     <PlatformTarget>AnyCPU</PlatformTarget>
@@ -82,7 +83,7 @@
     </EmbeddedResource>
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\FilesUpdater-Lib\FilesUpdater-Lib.csproj">
+    <ProjectReference Include="..\FilesUpdaterLib\FilesUpdaterLib.csproj">
       <Project>{24178133-47b3-4d6b-a70b-0cbdffefd4a8}</Project>
       <Name>FilesUpdater-Lib</Name>
     </ProjectReference>

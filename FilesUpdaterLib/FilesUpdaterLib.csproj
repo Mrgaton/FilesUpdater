@@ -11,10 +11,8 @@
 
   <ItemGroup>
     <Compile Include="..\..\..\CSharp Shared\AnsiHelper.cs" Link="Helper\AnsiHelper.cs" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <PackageReference Include="Crc32.NET" Version="1.2.0" />
+    <Compile Include="..\..\..\CSharp Shared\Crc32Algorithm.cs" Link="Helper\Crc32Algorithm.cs" />
+    <Compile Include="..\..\..\CSharp Shared\IniReader.cs" Link="Helper\IniReader.cs" />
   </ItemGroup>
 
 </Project>

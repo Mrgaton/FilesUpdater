@@ -9,12 +9,12 @@ namespace FilesUpdaterLib
         [DllImport("WofUtil.dll")]
         private static extern int WofSetFileDataLocation(
             IntPtr FileHandle,
-            ulong Provider,
+            uint Provider,
             IntPtr ExternalFileInfo,
-            ulong Length
+            uint Length
         );
 
-        public enum CompressionAlgorithm
+        public enum CompressionAlgorithm : uint
         {
             XPRESS4K = 0,
             XPRESS8K = 1,
@@ -25,10 +25,10 @@ namespace FilesUpdaterLib
         public struct WOF_FILE_COMPRESSION_INFO_V1
         {
             public CompressionAlgorithm Algorithm;
-            public ulong Flags;
+            public uint Flags;
         }
 
-        private const ulong WOF_PROVIDER_WIM = 2;
+        private const uint WOF_PROVIDER_WIM = 2;
 
         public static int WOFCompressFile(string path, CompressionAlgorithm alg = CompressionAlgorithm.LZX)
         {
@@ -48,21 +48,20 @@ namespace FilesUpdaterLib
                 Flags = 0
             };
 
-            IntPtr externalFileInfoPtr = Marshal.AllocHGlobal(Marshal.SizeOf(externalFileInfo));
+            int size = Marshal.SizeOf(externalFileInfo);
+            IntPtr externalFileInfoPtr = Marshal.AllocHGlobal(size);
             Marshal.StructureToPtr(externalFileInfo, externalFileInfoPtr, false);
 
             try
             {
-                int res = WofSetFileDataLocation(hFile, WOF_PROVIDER_WIM, externalFileInfoPtr, (ulong)Marshal.SizeOf(externalFileInfo));
+                int res = WofSetFileDataLocation(hFile, WOF_PROVIDER_WIM, externalFileInfoPtr, (uint)size);
 
                 if (res != 0)
                 {
-                    //Console.WriteLine("WofSetFileDataLocation returned " + res);
+                    int error = Marshal.GetLastWin32Error();
 
-                    //throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+                    throw new System.ComponentModel.Win32Exception(error);
                 }
-
-                Marshal.FreeHGlobal(hFile);
 
                 return res;
             }

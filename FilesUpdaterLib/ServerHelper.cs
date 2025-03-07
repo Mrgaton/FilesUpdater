@@ -15,6 +15,7 @@ namespace FilesUpdaterLib
             AllowAutoRedirect = true,
             SslProtocols = System.Security.Authentication.SslProtocols.Tls12,
             MaxAutomaticRedirections = 10,
+            UseProxy = false
         })
         {
             DefaultRequestHeaders = { },
@@ -57,7 +58,7 @@ namespace FilesUpdaterLib
 
                         //long length = stream.Length;
 
-                        using (FileStream fileStream = new FileStream(outPath, FileMode.OpenOrCreate, FileAccess.ReadWrite))
+                        using (FileStream fileStream = new FileStream(outPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
                         {
                             if (decompress)
                             {

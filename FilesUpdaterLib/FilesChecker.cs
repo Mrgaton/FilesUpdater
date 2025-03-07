@@ -24,7 +24,7 @@ namespace FilesUpdaterLib
 
         public static void Check()
         {
-            if (!UserConfigStruct.Loaded) Utils.ThrowNullConfig();
+            //if (!UserConfigStruct.Loaded) Utils.ThrowNullConfig();
 
             if (!Directory.Exists(LocalConfigFolder)) Directory.CreateDirectory(LocalConfigFolder);
             if (!Directory.Exists(UserConfigStruct.InstallPath)) Directory.CreateDirectory(UserConfigStruct.InstallPath);
@@ -58,7 +58,7 @@ namespace FilesUpdaterLib
 
             if (localConfig.Files == null) localConfig.Files = [];
 
-            if (Utils.RemoveUnmatchingFiles(config.Files.Select(kvp => kvp.Key).ToArray(), UserConfigStruct.InstallPath) > 0)
+            if (Utils.RemoveUnmatchingFiles(config.Files.Select(kvp => kvp.Key), UserConfigStruct.InstallPath) > 0)
             {
                 Utils.GetDirFiles();
             }
@@ -71,15 +71,15 @@ namespace FilesUpdaterLib
 
             Parallel.ForEach(filesToFix, new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount }, file =>
             {
-                index++;
+                string filePath = Path.Combine(UserConfigStruct.InstallPath, file.Key);
 
             retry:
 
                 try
                 {
-                    string filePath = Path.Combine(UserConfigStruct.InstallPath, file.Key);
-
                     FileInfo info = File.Exists(filePath) ? new FileInfo(filePath) : null;
+
+                    index++;
 
                     ConsoleHelper.WriteLine(AnsiColors.Yellow, "Fixing ",
                         AnsiColors.LightGray, '[',
@@ -155,7 +155,7 @@ namespace FilesUpdaterLib
             //Console.WriteLine(JsonConvert.SerializeObject(serverConfig));
 #endif
 
-            Parallel.ForEach(serverConfig.Files.OrderByDescending(c => c.Value.Size), new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Math.Min(Environment.ProcessorCount, 8)) }, keyPair =>
+            Parallel.ForEach(serverConfig.Files.OrderByDescending(c => c.Value.Size), new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Math.Min(Environment.ProcessorCount, 8)) }, keyPair =>
             {
                 string file = keyPair.Key;
 
