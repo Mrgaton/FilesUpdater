@@ -14,6 +14,8 @@ namespace FilesUpdaterLib
         [JsonProperty("r")]
         public int Revision { get; set; }*/
 
+
+        public int ChunkSize { get; set; }
         public Dictionary<string, FileStruct> Files { get; set; }
 
         private static Dictionary<string, object> BuildNestedCollection(Dictionary<string, FileStruct> files)
@@ -49,6 +51,7 @@ namespace FilesUpdaterLib
         {
             var config = new ConfigStructure();
 
+            config.ChunkSize = br.ReadInt32();
             config.Files = new();
 
             Flatten(DecodeNest(br), "", config.Files);
@@ -119,6 +122,8 @@ namespace FilesUpdaterLib
 
         public void Encode(BinaryWriter bw)
         {
+            bw.Write(this.ChunkSize);
+
             var we = BuildNestedCollection(this.Files);
 
             //wr(we);
@@ -152,6 +157,7 @@ namespace FilesUpdaterLib
     {
         public uint Hash { get; set; }
         public long Size { get; set; }
+        public long CompressedSize { get; set; }
         public long? LastModified { get; set; }
 
         public static FileStruct Decode(BinaryReader br)
@@ -159,6 +165,7 @@ namespace FilesUpdaterLib
             var fs = new FileStruct();
             fs.Hash = br.ReadUInt32();
             fs.Size = br.ReadInt64();
+            fs.CompressedSize = br.ReadInt64();
 
             if (br.ReadBoolean())
             {
@@ -172,6 +179,7 @@ namespace FilesUpdaterLib
         {
             bw.Write(Hash);
             bw.Write(Size);
+            bw.Write(CompressedSize);
             bw.Write(LastModified != null);
 
             if (LastModified != null)

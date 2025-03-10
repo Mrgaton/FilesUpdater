@@ -61,12 +61,22 @@ namespace FilesUpdater.Properties {
         }
         
         /// <summary>
-        ///   Looks up a localized resource of type System.Byte[].
+        ///   Looks up a localized string similar to [Config]
+        ///ProyectName=Test
+        ///RuntimeVer=
+        ///ServerEndpoint=https://example.com/updates/
+        ///UpdaterFile=FilesUpdater.exe
+        ///RemoveEmptyDirs=true
+        ///CreateStartIcon=true
+        ///InstallPath=%public%\Apps\TestFiles
+        ///ExcludedExtensions=.pdb
+        ///ExcludedFiles=
+        ///ExcludedDirectories=cache;config
+        ///.
         /// </summary>
-        internal static byte[] config {
+        internal static string updater_config {
             get {
-                object obj = ResourceManager.GetObject("config", resourceCulture);
-                return ((byte[])(obj));
+                return ResourceManager.GetString("updater_config", resourceCulture);
             }
         }
     }

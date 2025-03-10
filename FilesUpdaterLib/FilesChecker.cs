@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -69,7 +70,13 @@ namespace FilesUpdaterLib
 
             int index = 0;
 
-            Parallel.ForEach(filesToFix, new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount }, file =>
+#if DEBUG
+            int threads = 1;
+#else
+            int threads = Environment.ProcessorCount;
+#endif
+
+            Parallel.ForEach(filesToFix, new ParallelOptions { MaxDegreeOfParallelism = threads }, file =>
             {
                 string filePath = Path.Combine(UserConfigStruct.InstallPath, file.Key);
 
@@ -87,7 +94,7 @@ namespace FilesUpdaterLib
                         AnsiColors.LightGray, "] ",
                         AnsiColors.Silver, file.Key);
 
-                    ServerHelper.DownloadFile(file.Key, filePath, true, file.Value.Size);
+                    ServerHelper.DownloadFile(file.Key, filePath, file.Value, config.ChunkSize);
 
                     if (info == null)
                     {
@@ -147,7 +154,7 @@ namespace FilesUpdaterLib
 
         public static KeyValuePair<string, FileStruct>[] GetFilesToFix(ConfigStructure serverConfig, ConfigStructure localConfig)
         {
-            List<KeyValuePair<string, FileStruct>> filesToFix = [];
+            ConcurrentBag<KeyValuePair<string, FileStruct>> filesToFix = [];
 
             bool checkedFiles = false;
 

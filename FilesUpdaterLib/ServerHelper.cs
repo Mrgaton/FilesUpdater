@@ -1,6 +1,7 @@
 ﻿using System;
 using System.IO;
 using System.IO.Compression;
+using System.IO.Pipes;
 using System.Net.Http;
 using static AnsiHelper;
 using static FilesUpdaterLib.WinCompresion;
@@ -27,7 +28,7 @@ namespace FilesUpdaterLib
         {
             using (HttpRequestMessage req = new HttpRequestMessage(HttpMethod.Get, BaseUrl + Utils.ConfigFileName))
             {
-                using (HttpResponseMessage res = client.SendAsync(req).Result)
+                using (HttpResponseMessage res = client.SendAsync(req, HttpCompletionOption.ResponseContentRead).Result)
                 {
                     //byte[] data = res.Content.ReadAsByteArrayAsync().Result;
 
@@ -42,84 +43,122 @@ namespace FilesUpdaterLib
             }
         }
 
-        public static void DownloadFile(string relativePath, string outPath, bool decompress = true, long length = 0)
+        private static Stream GetStream(string relativePath, int chunk)
+        {
+            using (HttpRequestMessage req = new HttpRequestMessage(HttpMethod.Get, BaseUrl + relativePath.Replace('\\', '/').Trim('/').ToLower() + '.' + chunk.ToString() + Utils.PackedExtension))
+            {
+                HttpResponseMessage res = client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead).Result;
+                
+                    return res.Content.ReadAsStreamAsync().Result;
+                
+            }
+        }
+        private static void SaveStream(FileStream fileStream, FileStruct fs)
+        {
+            if (fs.Size > 0) fileStream.SetLength(fs.Size);
+            fileStream.Flush();
+            WinCompresion.WOFCompressFile(fileStream.SafeFileHandle.DangerousGetHandle(), GetAlg(fileStream.Length));
+        }
+        private const int BufferSize = 81920 * 2;
+        public static void DownloadFile(string relativePath, string outPath, FileStruct fs, int chunkSize)
         {
             string directory = Path.GetDirectoryName(outPath);
 
             if (!Directory.Exists(directory)) Directory.CreateDirectory(directory);
 
-            using (HttpRequestMessage req = new HttpRequestMessage(HttpMethod.Get, BaseUrl + relativePath.Replace('\\', '/').Trim('/').ToLower() + Utils.PackedExtension))
-            {
-                using (HttpResponseMessage res = client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead).Result)
-                {
-                    try
-                    {
-                        Stream stream = res.Content.ReadAsStreamAsync().Result;
+            string tempPath = string.Empty;
 
-                        //long length = stream.Length;
+            try
+            {
+                int totalChunks = (int)(fs.Size / chunkSize) + (fs.Size % chunkSize > 0 ? 1 : 0);
+
+                if (totalChunks <= 1)
+                {
+                    using (FileStream fileStream = new FileStream(outPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+                    {
+                        using (DeflateStream compressionStream = new DeflateStream(GetStream(relativePath, 0), CompressionMode.Decompress, false))
+                        {
+                            compressionStream.CopyTo(fileStream, BufferSize);
+                        }
+
+                        SaveStream(fileStream, fs);
+                    }
+                }
+                else
+                {
+                    tempPath = Path.GetTempFileName();
+
+                    using (FileStream temporalStream = File.Open(tempPath,FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                    {
+                        temporalStream.SetLength(fs.CompressedSize);
+
+                        for (int i = 0; i < totalChunks; i++)
+                        {
+                            var chunk = GetStream(relativePath, i);
+
+                            chunk.CopyTo(temporalStream);
+                        }
+
+                        temporalStream.Position = 0;
 
                         using (FileStream fileStream = new FileStream(outPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
                         {
-                            if (decompress)
+                            using (DeflateStream compressionStream = new DeflateStream(temporalStream, CompressionMode.Decompress, false))
                             {
-                                using (DeflateStream compressionStream = new DeflateStream(stream, CompressionMode.Decompress, true))
-                                {
-                                    compressionStream.CopyTo(fileStream);
-                                }
-                            }
-                            else
-                            {
-                                stream.CopyTo(fileStream);
+                                compressionStream.CopyTo(fileStream, BufferSize);
                             }
 
-                            fileStream.Flush();
-
-                            if (length > 0) fileStream.SetLength(length);
-
-                            WinCompresion.WOFCompressFile(fileStream.SafeFileHandle.DangerousGetHandle(), GetAlg(fileStream.Length));
-
-                            //WinCompresion.WOFCompressFile(fileStream.SafeFileHandle.DangerousGetHandle(), length < 100 * 1024 * 1024 ? WinCompresion.CompressionAlgorithm.LZX : WinCompresion.CompressionAlgorithm.XPRESS8K);
+                            SaveStream(fileStream, fs);
                         }
-
-                        //File.SetAttributes(outPath, FileAttributes.Compressed);
                     }
-                    catch (Exception ex)
-                    {
-                        try
-                        {
-                            File.Delete(outPath);
-                        }
-                        catch { }
+                }
+            }
+            catch (Exception ex)
+            {
+                try
+                {
+                    File.Delete(outPath);
+                }
+                catch { }
 
-                        Console.WriteLine(AnsiColors.Red + "\nSomething went wrong while decoding data on " + relativePath);
-                        Console.WriteLine(res.Content.ReadAsStringAsync().Result);
+                Console.WriteLine(AnsiColors.Red + "\nSomething went wrong while decoding data on " + relativePath);
+                //Console.WriteLine(res.Content.ReadAsStringAsync().Result);
 
-                        Console.WriteLine();
+                Console.WriteLine();
 
-                        Console.WriteLine(ex.ToString());
-                        Console.ForegroundColor = ConsoleColor.DarkCyan;
+                Console.WriteLine(ex.ToString());
+                Console.ForegroundColor = ConsoleColor.DarkCyan;
+            }
+            finally
+            {
+                if (!string.IsNullOrEmpty(tempPath) && File.Exists(tempPath))
+                {
+                    try
+                    { 
+                        File.Delete(tempPath);
                     }
+                    catch { }
                 }
             }
         }
 
         private static CompressionAlgorithm GetAlg(long size)
         {
-            if (size < 1024 * 1024)
+            if (size < 1024 * 1024) //LZX for files smaller than an mb
             {
                 return CompressionAlgorithm.LZX;
             }
-            else if (size < 10 * 1024 * 1024)
+            else if (size < 10 * 1024 * 1024) //XPRESS16K for files smaller than 10 mb
             {
                 return CompressionAlgorithm.XPRESS16K;
             }
-            else if (size < 40 * 1024 * 1024)
+            else if (size < 40 * 1024 * 1024) //XPRESS8K for files smaller than 40 mb
             {
                 return CompressionAlgorithm.XPRESS8K;
             }
             else
             {
-                return CompressionAlgorithm.XPRESS4K;
+                return CompressionAlgorithm.XPRESS4K; //XPRESS4K for the rest of the files
             }
         }
     }

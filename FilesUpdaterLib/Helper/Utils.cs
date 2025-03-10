@@ -11,6 +11,8 @@ namespace FilesUpdaterLib
 {
     public static class Utils
     {
+        public static readonly int ChunkSize = 99 * 1024 * 1024;
+
         public static readonly Assembly CurrentAssembly = Assembly.GetEntryAssembly();
         public static readonly string ExecutablePath = CurrentAssembly.Location;
         public static readonly string CurrentFileName = Path.GetFileNameWithoutExtension(ExecutablePath);
