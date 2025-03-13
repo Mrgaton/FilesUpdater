@@ -1,7 +1,6 @@
 ﻿using System;
 using System.IO;
 using System.IO.Compression;
-using System.IO.Pipes;
 using System.Net.Http;
 using static AnsiHelper;
 using static FilesUpdaterLib.WinCompresion;
@@ -59,6 +58,7 @@ namespace FilesUpdaterLib
             fileStream.Flush();
             WinCompresion.WOFCompressFile(fileStream.SafeFileHandle.DangerousGetHandle(), GetAlg(fileStream.Length));
         }
+
         private const int BufferSize = 81920 * 2;
         public static void DownloadFile(string relativePath, string outPath, FileStruct fs, int chunkSize)
         {

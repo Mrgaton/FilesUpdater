@@ -23,7 +23,8 @@ namespace FilesUpdaterLib
         public static string[] ExcludedFiles { get; set; } = [];
         public static string[] ExcludedDirectories { get; set; } = [];
 
-        //public IDictionary<string, string> Env { get; set; } = new Dictionary<string, string>() { { "example", "1234" } };
+        //public IDictionary<string, string> Env { get; set; } = new
+        //<string, string>() { { "example", "1234" } };
 
         //public string[] ExcludedExtensions { get; set; } = [];
 
