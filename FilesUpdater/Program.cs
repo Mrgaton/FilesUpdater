@@ -1,6 +1,7 @@
 ﻿
 using FilesUpdaterLib;
 using System;
+using System.Activities.Statements;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -11,14 +12,15 @@ namespace FilesUpdater
 {
     internal class Program
     {
+
         //public static readonly string UserConfigPath = Path.Combine(CurrentPath, "updater.config.ini");
 
-       /* public static readonly UserConfigStruct UserConfig = UserConfigStruct.LoadFrom(Encoding.UTF8.GetString(Properties.Resources.config.Decompress()));
+        /* public static readonly UserConfigStruct UserConfig = UserConfigStruct.LoadFrom(Encoding.UTF8.GetString(Properties.Resources.config.Decompress()));
 
-        public static readonly string[] libs = [
-            "crc32.net.dll",
-            "newtonsoft.json.dll"
-        ];*/
+         public static readonly string[] libs = [
+             "crc32.net.dll",
+             "newtonsoft.json.dll"
+         ];*/
 
         /*public static UserConfigStruct GetConfig()
         {
@@ -72,7 +74,7 @@ namespace FilesUpdater
                 Console.Clear();
             }
 
-            UserConfigStruct.LoadFrom((Properties.Resources.updater_config)); // Replace("UserConfig","config")
+            UserConfigStruct.LoadFrom(Properties.Resources.updater_config); // Replace("UserConfig","config")
 
             try
             {

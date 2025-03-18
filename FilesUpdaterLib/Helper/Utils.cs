@@ -148,7 +148,7 @@ namespace FilesUpdaterLib
         {
             using (var compressedStream = new MemoryStream())
             {
-                using (var compressionStream = new DeflateStream(compressedStream, CompressionLevel.Optimal))
+                using (var compressionStream = new BrotliStream(compressedStream, (CompressionLevel)3))
                 {
                     compressionStream.Write(data, 0, data.Length);
                 }
@@ -161,7 +161,7 @@ namespace FilesUpdaterLib
         {
             using (var compressedStream = new MemoryStream(data))
             {
-                using (var decompressionStream = new DeflateStream(compressedStream, CompressionMode.Decompress))
+                using (var decompressionStream = new BrotliStream(compressedStream, CompressionMode.Decompress))
                 {
                     using (var resultStream = new MemoryStream())
                     {

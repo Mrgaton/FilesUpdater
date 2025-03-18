@@ -1,7 +1,9 @@
 ﻿using System;
 using System.IO;
 using System.IO.Compression;
+using System.Net;
 using System.Net.Http;
+using System.Security.Cryptography.X509Certificates;
 using static AnsiHelper;
 using static FilesUpdaterLib.WinCompresion;
 
@@ -11,13 +13,16 @@ namespace FilesUpdaterLib
     {
         private static HttpClient client = new HttpClient(new HttpClientHandler()
         {
-            AutomaticDecompression = System.Net.DecompressionMethods.None,
+            AutomaticDecompression = DecompressionMethods.None,
             AllowAutoRedirect = true,
-            SslProtocols = System.Security.Authentication.SslProtocols.Tls12,
-            MaxAutomaticRedirections = 10,
+            SslProtocols = System.Security.Authentication.SslProtocols.Tls13,
+            MaxAutomaticRedirections = 3,
+            ServerCertificateCustomValidationCallback = (sender, cert, chain, sslPolicyErrors) => sslPolicyErrors == System.Net.Security.SslPolicyErrors.None && new X509Certificate2(cert).Verify(),
             UseProxy = false
         })
         {
+            DefaultRequestVersion = HttpVersion.Version30,
+            DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower, 
             DefaultRequestHeaders = { },
         };
 
@@ -59,7 +64,7 @@ namespace FilesUpdaterLib
             WinCompresion.WOFCompressFile(fileStream.SafeFileHandle.DangerousGetHandle(), GetAlg(fileStream.Length));
         }
 
-        private const int BufferSize = 81920 * 2;
+        private const int BufferSize = 81920 * 3;
         public static void DownloadFile(string relativePath, string outPath, FileStruct fs, int chunkSize)
         {
             string directory = Path.GetDirectoryName(outPath);
@@ -76,7 +81,7 @@ namespace FilesUpdaterLib
                 {
                     using (FileStream fileStream = new FileStream(outPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
                     {
-                        using (DeflateStream compressionStream = new DeflateStream(GetStream(relativePath, 0), CompressionMode.Decompress, false))
+                        using (BrotliStream compressionStream = new BrotliStream(GetStream(relativePath, 0), CompressionMode.Decompress, false))
                         {
                             compressionStream.CopyTo(fileStream, BufferSize);
                         }
@@ -103,7 +108,7 @@ namespace FilesUpdaterLib
 
                         using (FileStream fileStream = new FileStream(outPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
                         {
-                            using (DeflateStream compressionStream = new DeflateStream(temporalStream, CompressionMode.Decompress, false))
+                            using (BrotliStream compressionStream = new BrotliStream(temporalStream, CompressionMode.Decompress, false))
                             {
                                 compressionStream.CopyTo(fileStream, BufferSize);
                             }

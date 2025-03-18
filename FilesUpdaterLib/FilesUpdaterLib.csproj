@@ -2,17 +2,20 @@
 
   <PropertyGroup>
     <LangVersion>preview</LangVersion>
-    <TargetFramework>netstandard2.0</TargetFramework>
+    <TargetFramework>net9.0-windows</TargetFramework>
     <RootNamespace>FilesUpdaterLib</RootNamespace>
     <EnforceCodeStyleInBuild>False</EnforceCodeStyleInBuild>
     <EnableNETAnalyzers>True</EnableNETAnalyzers>
-    <AnalysisLevel>6.0-recommended</AnalysisLevel>
   </PropertyGroup>
 
   <ItemGroup>
     <Compile Include="..\..\..\CSharp Shared\AnsiHelper.cs" Link="Helper\AnsiHelper.cs" />
     <Compile Include="..\..\..\CSharp Shared\Crc32Algorithm.cs" Link="Helper\Crc32Algorithm.cs" />
     <Compile Include="..\..\..\CSharp Shared\IniReader.cs" Link="Helper\IniReader.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.IO.Compression" Version="4.3.0" />
   </ItemGroup>
 
 </Project>

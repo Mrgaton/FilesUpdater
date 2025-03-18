@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -16,7 +17,7 @@ namespace FilesUpdaterLib
 
 
         public int ChunkSize { get; set; }
-        public Dictionary<string, FileStruct> Files { get; set; }
+        public ConcurrentDictionary<string, FileStruct> Files { get; set; }
 
         private static Dictionary<string, object> BuildNestedCollection(Dictionary<string, FileStruct> files)
         {
@@ -54,7 +55,7 @@ namespace FilesUpdaterLib
             config.ChunkSize = br.ReadInt32();
             config.Files = new();
 
-            Flatten(DecodeNest(br), "", config.Files);
+            Flatten(DecodeNest(br), "", new(config.Files));
 
             /*foreach(var e in config.Files)
             {
@@ -124,7 +125,7 @@ namespace FilesUpdaterLib
         {
             bw.Write(this.ChunkSize);
 
-            var we = BuildNestedCollection(this.Files);
+            var we = BuildNestedCollection(new(this.Files));
 
             //wr(we);
 
