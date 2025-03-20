@@ -55,7 +55,7 @@ namespace FilesUpdaterLib
             config.ChunkSize = br.ReadInt32();
             config.Files = new();
 
-            Flatten(DecodeNest(br), "", new(config.Files));
+            Flatten(DecodeNest(br), "", config.Files);
 
             /*foreach(var e in config.Files)
             {
@@ -65,7 +65,7 @@ namespace FilesUpdaterLib
             return config;
         }
 
-        private static void Flatten(Dictionary<string, object> nested, string currentPath, Dictionary<string, FileStruct> flat)
+        private static void Flatten(Dictionary<string, object> nested, string currentPath, ConcurrentDictionary<string, FileStruct> flat)
         {
             foreach (var kvp in nested)
             {

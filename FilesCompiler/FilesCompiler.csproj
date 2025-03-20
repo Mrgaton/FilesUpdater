@@ -19,9 +19,4 @@
     <Compile Include="..\FilesUpdaterLib\XorStream.cs" Link="XorStream.cs" />
   </ItemGroup>
 
-  <ItemGroup>
-    <PackageReference Include="Brotli.NET" Version="2.1.1" />
-    <PackageReference Include="BrotliSharpLib" Version="0.3.3" />
-  </ItemGroup>
-
 </Project>

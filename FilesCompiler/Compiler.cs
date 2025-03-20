@@ -1,10 +1,12 @@
 ﻿#define Parallel
 
+using Microsoft.VisualBasic;
 using System;
 using System.Buffers;
 using System.Collections.Concurrent;
 using System.IO;
 using System.IO.Compression;
+using System.Security.AccessControl;
 using System.Xml.Linq;
 
 namespace FilesUpdaterLib
@@ -39,7 +41,7 @@ namespace FilesUpdaterLib
             }
 
 #if Parallel
-            Parallel.ForEach(Utils.GetDirFiles(tarjetPath), new ParallelOptions() { MaxDegreeOfParallelism = Environment.ProcessorCount + (Environment.ProcessorCount / 2) }, relativePath =>
+            Parallel.ForEach(Utils.GetDirFiles(tarjetPath), new ParallelOptions() { MaxDegreeOfParallelism = Environment.ProcessorCount }, relativePath =>
             {
 #else
             foreach (string relativePath in Utils.GetDirFiles(tarjetPath))
@@ -73,7 +75,7 @@ namespace FilesUpdaterLib
 
                     Console.WriteLine("Deflating [" + relativePath + "]");
 
-                    DeflateFile(filePath, packedPath);
+                    BrotliFileAsync(filePath, packedPath);
 
 
                     /*Console.WriteLine("Brotling [" + relativePath + "]");
@@ -180,122 +182,137 @@ namespace FilesUpdaterLib
             {
                 using (FileStream compressedFileStream = new FileStream(destinationFile, FileMode.Create))
                 {
-                    BrotliEncoder enc = new BrotliEncoder(11, 24);
+                    //BrotliEncoder enc = new BrotliEncoder(11, 24);
                
-
-
-                    var options = new BrotliCompressionOptions
+                    using (BrotliStream compressionStream = new BrotliStream(compressedFileStream,  CompressionLevel.SmallestSize, leaveOpen: false))
                     {
-                        Quality = 11,
-                        WindowSize = 24
-                    };
-
-                    using (BrotliStream compressionStream = new BrotliStream(compressedFileStream,  enc, leaveOpen: false))
-                    {
-                        compressionStream.
                         originalFileStream.CopyTo(compressionStream);
                     }
                 }
             }
         }
         private const int BufferSize = 81920 * 4;
-        public static async Task BrotliFileAsync(string sourceFile, string destinationFile, CancellationToken cancellationToken = default)
+        public static void BrotliFileAsync(string sourceFile, string destinationFile)
         {
-            // Open the source file for reading and the destination file for writing with async support.
-            await using FileStream originalStream = new FileStream(
-                sourceFile, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: BufferSize, useAsync: true);
+            using (FileStream originalStream = new FileStream(sourceFile, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: BufferSize))
+            using (FileStream compressedStream = new FileStream(destinationFile, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None, bufferSize: BufferSize))
+            {
+                // Create the BrotliEncoder with maximum quality (11) and maximum window size (24).
 
-            await using FileStream compressedStream = new FileStream(
-                destinationFile, FileMode.Create, FileAccess.Write, FileShare.None, bufferSize: BufferSize, useAsync: true);
+                int quality = 11;
 
-            // Create the BrotliEncoder with maximum quality (11) and maximum window size (24).
-            using (var encoder = new BrotliEncoder(11, 24))
-            { // Define input and output buffers.
-                byte[] inputBuffer = new byte[BufferSize];
-                byte[] outputBuffer = new byte[BufferSize];
-
-                bool endOfFile = false;
-
-                while (!endOfFile)
+                if (originalStream.Length > 500 * 1024 * 1024)
                 {
-                    // Read a block from the source file.
-                    int bytesRead = await originalStream.ReadAsync(inputBuffer, 0, inputBuffer.Length, cancellationToken)
-                                                      .ConfigureAwait(false);
-                    if (bytesRead == 0)
+                    quality = 2;
+                }
+                else if (originalStream.Length > 250 * 1024 * 1024)
+                {
+                    quality = 3;
+                }
+                else if (originalStream.Length > 100 * 1024 * 1024)
+                {
+                    quality = 4;
+                }
+                else if (originalStream.Length > 75 * 1024 * 1024)
+                {
+                    quality = 7;
+                }
+                else if (originalStream.Length > 50 * 1024 * 1024)
+                {
+                    quality = 9;
+                }
+                else if (originalStream.Length > 25 * 1024 * 1024)
+                {
+                    quality = 10;
+                }
+
+                Console.WriteLine("Compressing " + sourceFile + " with quality " + quality);
+
+                using (var encoder = new BrotliEncoder(quality, 24))
+                {
+                    byte[] inputBuffer = new byte[BufferSize];
+                    byte[] outputBuffer = new byte[BufferSize];
+
+                    bool endOfFile = false;
+
+                    while (!endOfFile)
                     {
-                        endOfFile = true;
+                        // Read a block from the source file.
+                        int bytesRead = originalStream.Read(inputBuffer, 0, inputBuffer.Length);
+
+                        if (bytesRead == 0)
+                        {
+                            endOfFile = true;
+                        }
+
+                        // Create a span for the input data.
+                        ReadOnlySpan<byte> inputSpan = inputBuffer.AsSpan(0, bytesRead);
+
+                        // Process the input until it's all consumed.
+                        while (true)
+                        {
+                            Span<byte> outputSpan = outputBuffer.AsSpan();
+
+                            // isFinalBlock is true when we've reached the end of file and there's no more input.
+                            bool isFinalBlock = endOfFile && inputSpan.IsEmpty;
+
+                            OperationStatus lastResult = encoder.Compress(inputSpan, outputSpan, out int bytesConsumed, out int bytesWritten, isFinalBlock);
+
+                            // Write any produced compressed data.
+                            if (bytesWritten > 0)
+                            {
+                                compressedStream.Write(outputBuffer, 0, bytesWritten);
+                            }
+
+                            // Handle the status.
+                            if (lastResult == OperationStatus.Done)
+                            {
+                                // The encoder has finished processing this block.
+                                break;
+                            }
+                            else if (lastResult == OperationStatus.NeedMoreData)
+                            {
+                                // Consume the bytes that have been processed and break to read more input.
+                                inputSpan = inputSpan.Slice(bytesConsumed);
+                                break;
+                            }
+                            else if (lastResult == OperationStatus.DestinationTooSmall)
+                            {
+                                // If the output buffer was too small, adjust the input span and continue.
+                                inputSpan = inputSpan.Slice(bytesConsumed);
+                                continue;
+                            }
+                            else
+                            {
+                                throw new InvalidOperationException($"Brotli compression failed with status: {lastResult}");
+                            }
+                        }
                     }
 
-                    // Create a span for the input data.
-                    ReadOnlySpan<byte> inputSpan = inputBuffer.AsSpan(0, bytesRead);
-
-                    OperationStatus lastResult = OperationStatus.DestinationTooSmall;
-                    // Process the input until it's all consumed.
+                    // Final flush: ensure all internal data is written out.
                     while (true)
                     {
                         Span<byte> outputSpan = outputBuffer.AsSpan();
 
-                        // isFinalBlock is true when we've reached the end of file and there's no more input.
-                        bool isFinalBlock = endOfFile && inputSpan.IsEmpty;
+                        OperationStatus flushStatus = encoder.Flush(outputSpan, out int bytesWritten);
 
-                        lastResult = encoder.Compress(inputSpan, outputSpan, out int bytesConsumed, out int bytesWritten, isFinalBlock);
-
-                        // Write any produced compressed data.
                         if (bytesWritten > 0)
                         {
-                            await compressedStream.WriteAsync(outputBuffer, 0, bytesWritten, cancellationToken)
-                                                     .ConfigureAwait(false);
+                            compressedStream.Write(outputBuffer, 0, bytesWritten);
                         }
-
-                        // Handle the status.
-                        if (lastResult == OperationStatus.Done)
+                        if (flushStatus == OperationStatus.Done)
                         {
-                            // The encoder has finished processing this block.
                             break;
                         }
-                        else if (lastResult == OperationStatus.NeedMoreData)
+                        else if (flushStatus != OperationStatus.DestinationTooSmall)
                         {
-                            // Consume the bytes that have been processed and break to read more input.
-                            inputSpan = inputSpan.Slice(bytesConsumed);
-                            break;
+                            throw new InvalidOperationException($"Brotli flush failed with status: {flushStatus}");
                         }
-                        else if (lastResult == OperationStatus.DestinationTooSmall)
-                        {
-                            // If the output buffer was too small, adjust the input span and continue.
-                            inputSpan = inputSpan.Slice(bytesConsumed);
-                            continue;
-                        }
-                        else
-                        {
-                            throw new InvalidOperationException($"Brotli compression failed with status: {lastResult}");
-                        }
-                    }
-                }
-
-                // Final flush: ensure all internal data is written out.
-                while (true)
-                {
-                    Span<byte> outputSpan = outputBuffer.AsSpan();
-
-                    OperationStatus flushStatus = encoder.Flush(outputSpan, out int bytesWritten);
-
-                    if (bytesWritten > 0)
-                    {
-                        await compressedStream.WriteAsync(outputBuffer, 0, bytesWritten, cancellationToken)
-                                                 .ConfigureAwait(false);
-                    }
-                    if (flushStatus == OperationStatus.Done)
-                    {
-                        break;
-                    }
-                    else if (flushStatus != OperationStatus.DestinationTooSmall)
-                    {
-                        throw new InvalidOperationException($"Brotli flush failed with status: {flushStatus}");
                     }
                 }
             }
         }
- 
+
 
         /*private static FileStruct Add(string path)
         {

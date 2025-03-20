@@ -28,7 +28,8 @@ namespace FilesUpdaterLib
             //if (!UserConfigStruct.Loaded) Utils.ThrowNullConfig();
 
             if (!Directory.Exists(LocalConfigFolder)) Directory.CreateDirectory(LocalConfigFolder);
-            if (!Directory.Exists(UserConfigStruct.InstallPath)) Directory.CreateDirectory(UserConfigStruct.InstallPath);
+            if (!Directory.Exists(UserConfigStruct.InstallPath))
+                Directory.CreateDirectory(UserConfigStruct.InstallPath);
 
             //string updaterPath = Path.Combine(UserConfigStruct.InstallPath, UserConfigStruct.UpdaterFile);
 
@@ -73,7 +74,7 @@ namespace FilesUpdaterLib
 #if DEBUG
             int threads = 1;
 #else
-            int threads = Environment.ProcessorCount;
+            int threads = Environment.ProcessorCount * 2;
 #endif
 
             Parallel.ForEach(filesToFix, new ParallelOptions { MaxDegreeOfParallelism = threads }, file =>

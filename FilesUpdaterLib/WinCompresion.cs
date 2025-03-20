@@ -56,10 +56,11 @@ namespace FilesUpdaterLib
             {
                 int res = WofSetFileDataLocation(hFile, WOF_PROVIDER_WIM, externalFileInfoPtr, (uint)size);
 
-                if (res != 0)
+                if (res != 0 && res != 0x80004005)
                 {
                     int error = Marshal.GetLastWin32Error();
 
+                    Console.WriteLine(res);
                     throw new System.ComponentModel.Win32Exception(error);
                 }
 

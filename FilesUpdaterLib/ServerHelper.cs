@@ -4,6 +4,7 @@ using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using static AnsiHelper;
 using static FilesUpdaterLib.WinCompresion;
 
@@ -34,7 +35,9 @@ namespace FilesUpdaterLib
             {
                 using (HttpResponseMessage res = client.SendAsync(req, HttpCompletionOption.ResponseContentRead).Result)
                 {
-                    //byte[] data = res.Content.ReadAsByteArrayAsync().Result;
+                    /*byte[] data = res.Content.ReadAsByteArrayAsync().Result;
+
+                    Console.WriteLine(Encoding.UTF8.GetString(data));*/
 
                     //return Utils.DeserealizeJson<ConfigStructure>(data);
                     //return Utils.Deserialize(new MemoryStream(data));
@@ -91,6 +94,8 @@ namespace FilesUpdaterLib
                 }
                 else
                 {
+                    //TODO: Not use temp file and write directly to ouutput
+
                     tempPath = Path.GetTempFileName();
 
                     using (FileStream temporalStream = File.Open(tempPath,FileMode.Open, FileAccess.ReadWrite, FileShare.None))
@@ -149,15 +154,15 @@ namespace FilesUpdaterLib
 
         private static CompressionAlgorithm GetAlg(long size)
         {
-            if (size < 1024 * 1024) //LZX for files smaller than an mb
+            if (size < 25 * 1024 * 1024) //LZX for files smaller than 10 mb
             {
                 return CompressionAlgorithm.LZX;
             }
-            else if (size < 10 * 1024 * 1024) //XPRESS16K for files smaller than 10 mb
+            else if (size < 75 * 1024 * 1024) //XPRESS16K for files smaller than 75 mb
             {
                 return CompressionAlgorithm.XPRESS16K;
             }
-            else if (size < 40 * 1024 * 1024) //XPRESS8K for files smaller than 40 mb
+            else if (size < 150 * 1024 * 1024) //XPRESS8K for files smaller than 150 mb
             {
                 return CompressionAlgorithm.XPRESS8K;
             }

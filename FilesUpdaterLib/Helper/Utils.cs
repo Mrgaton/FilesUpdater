@@ -50,7 +50,7 @@ namespace FilesUpdaterLib
                 if (UserConfigStruct.ExcludedExtensions.Any(f => file.EndsWith(f, StringComparison.InvariantCultureIgnoreCase)))
                     continue;
 
-                Console.WriteLine(string.Join("; ", UserConfigStruct.ExcludedExtensions));
+                //Console.WriteLine(string.Join("; ", UserConfigStruct.ExcludedExtensions));
 
                 if (UserConfigStruct.ExcludedFiles.Any(f => file.EndsWith(f, StringComparison.InvariantCultureIgnoreCase)))
                     continue;
@@ -114,7 +114,7 @@ namespace FilesUpdaterLib
         public static void Serialize(Stream s, ConfigStructure c)
         {
             using (var xs = new XorStream(s, ByteArrayExtensions.DefaultKey))
-            using (var deflate = new DeflateStream(s, CompressionMode.Compress))
+            using (var deflate = new BrotliStream(s, CompressionMode.Compress))
             using (var bw = new BinaryWriter(deflate, Encoding.UTF8, true))
             {
                 c.Encode(bw);
@@ -123,7 +123,7 @@ namespace FilesUpdaterLib
         public static ConfigStructure Deserialize(Stream s)
         {
             using (var xs = new XorStream(s, ByteArrayExtensions.DefaultKey))
-            using (var deflateStream = new DeflateStream(s, CompressionMode.Decompress))
+            using (var deflateStream = new BrotliStream(s, CompressionMode.Decompress))
             using (var br = new BinaryReader(deflateStream))
             {
                 /*var b = new byte[1024];
