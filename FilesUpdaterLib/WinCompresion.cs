@@ -16,6 +16,7 @@ namespace FilesUpdaterLib
 
         public enum CompressionAlgorithm : uint
         {
+            NONE = uint.MaxValue,
             XPRESS4K = 0,
             XPRESS8K = 1,
             XPRESS16K = 2,
@@ -32,6 +33,8 @@ namespace FilesUpdaterLib
 
         public static int WOFCompressFile(string path, CompressionAlgorithm alg = CompressionAlgorithm.LZX)
         {
+            if (alg == CompressionAlgorithm.NONE) return 0;
+
             using (FileStream fs = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
             {
                 IntPtr hFile = fs.SafeFileHandle.DangerousGetHandle();
@@ -42,6 +45,8 @@ namespace FilesUpdaterLib
 
         public static int WOFCompressFile(IntPtr hFile, CompressionAlgorithm alg)
         {
+            if (alg == CompressionAlgorithm.NONE) return 0;
+
             WOF_FILE_COMPRESSION_INFO_V1 externalFileInfo = new WOF_FILE_COMPRESSION_INFO_V1
             {
                 Algorithm = alg,
@@ -56,11 +61,11 @@ namespace FilesUpdaterLib
             {
                 int res = WofSetFileDataLocation(hFile, WOF_PROVIDER_WIM, externalFileInfoPtr, (uint)size);
 
-                if (res != 0 && res != 0x80004005)
+                if (res != 0 && res != -2147024552)
                 {
                     int error = Marshal.GetLastWin32Error();
 
-                    Console.WriteLine(res);
+                    Console.Write("Error: " + res+ ' ');
                     throw new System.ComponentModel.Win32Exception(error);
                 }
 

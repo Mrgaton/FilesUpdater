@@ -1,10 +1,10 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography.X509Certificates;
-using System.Text;
 using static AnsiHelper;
 using static FilesUpdaterLib.WinCompresion;
 
@@ -23,7 +23,7 @@ namespace FilesUpdaterLib
         })
         {
             DefaultRequestVersion = HttpVersion.Version30,
-            DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower, 
+            DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrHigher, 
             DefaultRequestHeaders = { },
         };
 
@@ -94,9 +94,20 @@ namespace FilesUpdaterLib
                 }
                 else
                 {
-                    //TODO: Not use temp file and write directly to ouutput
+                    using (FileStream fileStream = new FileStream(outPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+                    using (ConcatenatedStream concatenatedStream = new ConcatenatedStream(relativePath, totalChunks))
+                    {
+                        using (BrotliStream compressionStream = new BrotliStream(concatenatedStream, CompressionMode.Decompress, false))
+                        {
+                            compressionStream.CopyTo(fileStream, BufferSize);
+                        }
 
-                    tempPath = Path.GetTempFileName();
+                        SaveStream(fileStream, fs);
+                    }
+
+                    //TODO: Not use temp file and write directly to ouutput
+                    
+                    /*tempPath = Path.GetTempFileName();
 
                     using (FileStream temporalStream = File.Open(tempPath,FileMode.Open, FileAccess.ReadWrite, FileShare.None))
                     {
@@ -109,6 +120,7 @@ namespace FilesUpdaterLib
                             chunk.CopyTo(temporalStream);
                         }
 
+
                         temporalStream.Position = 0;
 
                         using (FileStream fileStream = new FileStream(outPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
@@ -120,7 +132,7 @@ namespace FilesUpdaterLib
 
                             SaveStream(fileStream, fs);
                         }
-                    }
+                    }*/
                 }
             }
             catch (Exception ex)
@@ -151,18 +163,88 @@ namespace FilesUpdaterLib
                 }
             }
         }
+        public class ConcatenatedStream : Stream
+        {
+            private readonly string _streamsPath;
+            private readonly int _streamCount;
+
+            private Stream _currentStream;
+            private int _currentIndex = 0;
+
+            public ConcatenatedStream(string relativePath, int count)
+            {
+                if (count <= 1)
+                    throw new ArgumentNullException(nameof(count));
+
+                _streamCount = count;
+                _streamsPath = relativePath;
+                _currentStream = GetNextStream();
+            }
+
+            private Stream GetNextStream()
+            {
+                if (_currentIndex < _streamCount)
+                {
+                    return GetStream(_streamsPath, _currentIndex++);
+                }
+
+                return null;
+            }
+
+            public override int Read(byte[] buffer, int offset, int count)
+            {
+                if (_currentStream == null)
+                    return 0; // end of all streams
+
+                int bytesRead = _currentStream.Read(buffer, offset, count);
+
+                if (bytesRead == 0)
+                {
+                    // current stream exhausted; move to the next one
+                    _currentStream.Dispose();
+                    _currentStream = GetNextStream();
+
+                    return Read(buffer, offset, count);
+                }
+
+                return bytesRead;
+            }
+
+            // Other required members throw or return defaults, since this stream is read-only and non-seekable.
+            public override bool CanRead => true;
+            public override bool CanSeek => false;
+            public override bool CanWrite => false;
+            public override long Length => throw new NotSupportedException();
+            public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+            public override void Flush() { }
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+            public override void SetLength(long value) => throw new NotSupportedException();
+            public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing)
+                {
+                    _currentStream?.Dispose();
+                }
+
+                base.Dispose(disposing);
+            }
+        }
 
         private static CompressionAlgorithm GetAlg(long size)
         {
-            if (size < 25 * 1024 * 1024) //LZX for files smaller than 10 mb
+            return CompressionAlgorithm.NONE;
+
+            if (size < 10 * 1024 * 1024) //LZX for files smaller than 10 mb
             {
                 return CompressionAlgorithm.LZX;
             }
-            else if (size < 75 * 1024 * 1024) //XPRESS16K for files smaller than 75 mb
+            else if (size < 50 * 1024 * 1024) //XPRESS16K for files smaller than 75 mb
             {
                 return CompressionAlgorithm.XPRESS16K;
             }
-            else if (size < 150 * 1024 * 1024) //XPRESS8K for files smaller than 150 mb
+            else if (size < 100 * 1024 * 1024) //XPRESS8K for files smaller than 150 mb
             {
                 return CompressionAlgorithm.XPRESS8K;
             }

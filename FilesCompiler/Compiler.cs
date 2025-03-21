@@ -73,7 +73,7 @@ namespace FilesUpdaterLib
 
                     if (!Directory.Exists(outputFolder)) Directory.CreateDirectory(outputFolder);
 
-                    Console.WriteLine("Deflating [" + relativePath + "]");
+                    Console.WriteLine("Compressing [" + relativePath + "]");
 
                     BrotliFileAsync(filePath, packedPath);
 
@@ -201,7 +201,7 @@ namespace FilesUpdaterLib
 
                 int quality = 11;
 
-                if (originalStream.Length > 500 * 1024 * 1024)
+                /*if (originalStream.Length > 500 * 1024 * 1024)
                 {
                     quality = 2;
                 }
@@ -209,24 +209,28 @@ namespace FilesUpdaterLib
                 {
                     quality = 3;
                 }
-                else if (originalStream.Length > 100 * 1024 * 1024)
+                else if (originalStream.Length > 125 * 1024 * 1024)
                 {
                     quality = 4;
+                }
+                else if (originalStream.Length > 100 * 1024 * 1024)
+                {
+                    quality = 5;
                 }
                 else if (originalStream.Length > 75 * 1024 * 1024)
                 {
                     quality = 7;
                 }
-                else if (originalStream.Length > 50 * 1024 * 1024)
+                else if (originalStream.Length > 55 * 1024 * 1024)
                 {
                     quality = 9;
                 }
                 else if (originalStream.Length > 25 * 1024 * 1024)
                 {
                     quality = 10;
-                }
+                }*/
 
-                Console.WriteLine("Compressing " + sourceFile + " with quality " + quality);
+                //Console.WriteLine("Compressing " + sourceFile + " with quality " + quality);
 
                 using (var encoder = new BrotliEncoder(quality, 24))
                 {

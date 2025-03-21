@@ -10,7 +10,7 @@ namespace FilesCompiler
         {
             Console.WriteLine("FilesCompiler!!!!");
 
-            args = ["compile", "..\\..\\..\\..\\FilesUpdater\\updater.config.ini", "C:\\Example\\Input"];
+            //args = ["compile", "..\\..\\..\\..\\FilesUpdater\\updater.config.ini", "C:\\Example\\Input"];
 
             Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.Idle;
 

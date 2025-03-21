@@ -6,6 +6,7 @@ using System.Linq;
 using System.Reflection;
 using System.Text;
 using static AnsiHelper;
+using static System.Runtime.InteropServices.JavaScript.JSType;
 
 namespace FilesUpdaterLib
 {
@@ -79,6 +80,45 @@ namespace FilesUpdaterLib
             }
 
             return files.ToArray();
+        }
+        public static void PrintBarChart(KeyValuePair<string, FileStruct>[] data)
+        {
+            // Get the current window width and allow space for labels.
+            int windowWidth = Console.WindowWidth;
+            // Reserve 30 characters for the key, spacing, and numeric value.
+            int maxBarWidth = Math.Max(windowWidth - 30, 10);
+
+            // Find the maximum value to scale the bars.
+            long maxValue = data.Length > 0 ? data.Max(kvp => kvp.Value.CompressedSize) : 1;
+
+            Console.WriteLine(new string('-', windowWidth));
+
+            // Print each entry as a bar.
+            foreach (var kvp in data)
+            {
+                // Compute bar length, scaled so that the largest value fills the bar.
+                int barLength = (int)(((double)kvp.Value.CompressedSize / maxValue) * maxBarWidth);
+                // Use a solid block character for a nicer visual (or you can use '#' or any other).
+                string bar = new string('█', barLength);
+                // Print the key (padded), a separator, the bar, and the numeric value.
+                Console.WriteLine($"{kvp.Key.PadRight(20)} | {bar.PadRight(maxBarWidth)} {kvp.Value.CompressedSize}");
+            }
+
+            Console.WriteLine(new string('-', windowWidth));
+        }
+
+        public static IEnumerable<KeyValuePair<string, FileStruct>> InterleaveDictionary(KeyValuePair<string, FileStruct>[] dict, int numCores)
+        {
+            /*if (dict.Length <= numCores * 2)
+                return dict;*/
+
+            var sortedEntries = dict.OrderByDescending(kvp => kvp.Value.Size).ToList();
+
+            return sortedEntries
+                .Select((entry, index) => new { entry, index })
+                .GroupBy(x => x.index % numCores)
+                .Select(g => g.Select(x => x.entry).ToList())
+                .SelectMany(chunk => chunk); ;
         }
 
         public static int RemoveUnmatchingFiles(IEnumerable<string> paths, string directory)

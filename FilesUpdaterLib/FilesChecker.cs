@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.Intrinsics.X86;
 using System.Threading;
 using System.Threading.Tasks;
 using static AnsiHelper;
@@ -77,7 +78,7 @@ namespace FilesUpdaterLib
             int threads = Environment.ProcessorCount * 2;
 #endif
 
-            Parallel.ForEach(filesToFix, new ParallelOptions { MaxDegreeOfParallelism = threads }, file =>
+            Parallel.ForEach(Utils.InterleaveDictionary(filesToFix, Math.Max(filesToFix.Length / Environment.ProcessorCount, 4)), new ParallelOptions { MaxDegreeOfParallelism = threads }, file =>
             {
                 string filePath = Path.Combine(UserConfigStruct.InstallPath, file.Key);
 
@@ -116,23 +117,26 @@ namespace FilesUpdaterLib
 
                     localConfig.Files[file.Key] = localData;
                 }
-                catch (AggregateException ex)
-                {
-                    Exception innerEx = ex.InnerException;
-
-                    while (innerEx != null)
-                    {
-                        Console.WriteLine(AnsiColors.Red + $"Inner exception: {innerEx.Message}");
-                        innerEx = innerEx.InnerException;
-                    }
-
-                    Console.ForegroundColor = ConsoleColor.DarkCyan;
-                    Thread.Sleep(RetryTime * 1000);
-                }
                 catch (Exception ex)
                 {
-                    Console.WriteLine(AnsiColors.Red + "\nSomething went wrong retrying in " + (RetryTime++) + " seconds");
-                    Console.WriteLine(ex.ToString());
+                    index--;
+
+                    if (ex is AggregateException)
+                    {
+                        Exception innerEx = ex.InnerException;
+
+                        while (innerEx != null)
+                        {
+                            Console.WriteLine(AnsiColors.Red + $"Inner exception: {innerEx.Message}");
+                            innerEx = innerEx.InnerException;
+                        }
+                    }
+                    else
+                    {
+                        Console.WriteLine(AnsiColors.Red + "\nSomething went wrong retrying in " + (RetryTime++) + " seconds");
+                        Console.WriteLine(ex.ToString());
+                    }
+
                     Console.ForegroundColor = ConsoleColor.DarkCyan;
                     Thread.Sleep(RetryTime * 1000);
 
