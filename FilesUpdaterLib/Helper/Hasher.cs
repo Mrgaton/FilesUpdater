@@ -2,9 +2,9 @@
 
 namespace FilesUpdaterLib
 {
-    internal static class Hasher
+    public static class Hasher
     {
-        public const int BufferSize = 16 * 1024 * 1024;
+        public const int BufferSize = 1 * 1024 * 1024;
 
         public static uint Hash(string filePath)
         {

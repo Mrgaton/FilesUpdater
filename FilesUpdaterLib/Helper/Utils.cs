@@ -63,60 +63,52 @@ namespace FilesUpdaterLib
                 files.Add(filePath);
             }
 
-            foreach (var subdir in Directory.EnumerateDirectories(dir))
-            {
-                if (UserConfigStruct.ExcludedDirectories.Any(d => subdir.EndsWith(d, StringComparison.InvariantCultureIgnoreCase)))
-                    continue;
+            var subdirs = Directory.EnumerateDirectories(dir)
+                       .Where(subdir => !UserConfigStruct.ExcludedDirectories
+                                               .Any(exc => subdir.EndsWith(exc, StringComparison.InvariantCultureIgnoreCase))).ToArray();
 
-                foreach (var file in GetDirFiles(subdir, (rootDir ?? dir)))
-                {
-                    files.Add(file);
-                }
+            foreach (var subdir in subdirs)
+            {
+                files.AddRange(GetDirFiles(subdir, rootDir ?? dir));
             }
 
-            if (DeleteEmptyDirectories && files.Count == 0 && Directory.GetDirectories(dir).Length == 0 && !UserConfigStruct.ExcludedDirectories.Any(d => dir.EndsWith(d, StringComparison.InvariantCultureIgnoreCase)))
+            if (DeleteEmptyDirectories && files.Count == 0 && subdirs.Length == 0 && !UserConfigStruct.ExcludedDirectories.Any(d => dir.EndsWith(d, StringComparison.InvariantCultureIgnoreCase)))
             {
                 Directory.Delete(dir);
             }
 
             return files.ToArray();
         }
+#if DEBUG
         public static void PrintBarChart(KeyValuePair<string, FileStruct>[] data)
         {
-            // Get the current window width and allow space for labels.
             int windowWidth = Console.WindowWidth;
-            // Reserve 30 characters for the key, spacing, and numeric value.
+         
             int maxBarWidth = Math.Max(windowWidth - 30, 10);
 
-            // Find the maximum value to scale the bars.
             long maxValue = data.Length > 0 ? data.Max(kvp => kvp.Value.CompressedSize) : 1;
 
             Console.WriteLine(new string('-', windowWidth));
 
-            // Print each entry as a bar.
             foreach (var kvp in data)
             {
-                // Compute bar length, scaled so that the largest value fills the bar.
                 int barLength = (int)(((double)kvp.Value.CompressedSize / maxValue) * maxBarWidth);
-                // Use a solid block character for a nicer visual (or you can use '#' or any other).
                 string bar = new string('█', barLength);
-                // Print the key (padded), a separator, the bar, and the numeric value.
                 Console.WriteLine($"{kvp.Key.PadRight(20)} | {bar.PadRight(maxBarWidth)} {kvp.Value.CompressedSize}");
             }
 
             Console.WriteLine(new string('-', windowWidth));
         }
+#endif
 
-        public static IEnumerable<KeyValuePair<string, FileStruct>> InterleaveDictionary(KeyValuePair<string, FileStruct>[] dict, int numCores)
+        public static IEnumerable<KeyValuePair<string, FileStruct>> InterleaveDictionary(KeyValuePair<string, FileStruct>[] dict, int length)
         {
             /*if (dict.Length <= numCores * 2)
                 return dict;*/
 
-            var sortedEntries = dict.OrderByDescending(kvp => kvp.Value.Size).ToList();
-
-            return sortedEntries
+            return dict.OrderByDescending(kvp => kvp.Value.Size)
                 .Select((entry, index) => new { entry, index })
-                .GroupBy(x => x.index % numCores)
+                .GroupBy(x => x.index % length)
                 .Select(g => g.Select(x => x.entry).ToList())
                 .SelectMany(chunk => chunk); ;
         }
@@ -154,25 +146,23 @@ namespace FilesUpdaterLib
         public static void Serialize(Stream s, ConfigStructure c)
         {
             using (var xs = new XorStream(s, ByteArrayExtensions.DefaultKey))
-            using (var deflate = new BrotliStream(s, CompressionMode.Compress))
-            using (var bw = new BinaryWriter(deflate, Encoding.UTF8, true))
+            using (var bs = new BrotliStream(xs, CompressionLevel.SmallestSize, leaveOpen: true))
+            using (var bw = new BinaryWriter(bs, Encoding.UTF8))
             {
                 c.Encode(bw);
             }
         }
+
         public static ConfigStructure Deserialize(Stream s)
         {
             using (var xs = new XorStream(s, ByteArrayExtensions.DefaultKey))
-            using (var deflateStream = new BrotliStream(s, CompressionMode.Decompress))
-            using (var br = new BinaryReader(deflateStream))
+            using (var bs = new BrotliStream(xs, CompressionMode.Decompress, leaveOpen: true))
+            using (var br = new BinaryReader(bs, Encoding.UTF8))
             {
-                /*var b = new byte[1024];
-                deflateStream.Read(b, 0, 1024);
-                Console.WriteLine(Encoding.UTF8.GetString(b));*/
-
                 return ConfigStructure.Decode(br);
             }
         }
+
 
         public static bool PathEqual(string a, string b)
         {
@@ -188,7 +178,7 @@ namespace FilesUpdaterLib
         {
             using (var compressedStream = new MemoryStream())
             {
-                using (var compressionStream = new BrotliStream(compressedStream, (CompressionLevel)3))
+                using (var compressionStream = new BrotliStream(compressedStream, CompressionLevel.SmallestSize))
                 {
                     compressionStream.Write(data, 0, data.Length);
                 }

@@ -16,10 +16,33 @@ namespace FilesUpdaterLib
         {
             AutomaticDecompression = DecompressionMethods.None,
             AllowAutoRedirect = true,
-            SslProtocols = System.Security.Authentication.SslProtocols.Tls13,
+            SslProtocols = System.Security.Authentication.SslProtocols.Tls13 | System.Security.Authentication.SslProtocols.Tls12,
             MaxAutomaticRedirections = 3,
-            ServerCertificateCustomValidationCallback = (sender, cert, chain, sslPolicyErrors) => sslPolicyErrors == System.Net.Security.SslPolicyErrors.None && new X509Certificate2(cert).Verify(),
-            UseProxy = false
+            ServerCertificateCustomValidationCallback = (sender, cert, chain, sslPolicyErrors) => 
+            {
+                var certificate = new X509Certificate2(cert);
+
+                var valid = sslPolicyErrors == System.Net.Security.SslPolicyErrors.None && certificate.Verify();
+
+                if (!valid)
+                {
+                    Console.WriteLine(AnsiColors.BrightRed);
+                    Console.WriteLine("=== Wrong Certificate Information ===");
+                    Console.WriteLine($"Subject: {certificate.Subject}");
+                    Console.WriteLine($"Issuer: {certificate.Issuer}");
+                    Console.WriteLine($"Serial Number: {certificate.SerialNumber}");
+                    Console.WriteLine($"Thumbprint: {certificate.Thumbprint}");
+                    Console.WriteLine($"Not Before: {certificate.NotBefore}");
+                    Console.WriteLine($"Not After: {certificate.NotAfter}");
+                    Console.WriteLine($"Friendly Name: {certificate.FriendlyName}");
+                    Console.WriteLine($"Version: {certificate.Version}");
+                }
+
+                return valid;
+            },
+
+            UseProxy = false,
+            
         })
         {
             DefaultRequestVersion = HttpVersion.Version30,
@@ -68,6 +91,7 @@ namespace FilesUpdaterLib
         }
 
         private const int BufferSize = 81920 * 3;
+
         public static void DownloadFile(string relativePath, string outPath, FileStruct fs, int chunkSize)
         {
             string directory = Path.GetDirectoryName(outPath);
@@ -83,12 +107,10 @@ namespace FilesUpdaterLib
                 if (totalChunks <= 1)
                 {
                     using (FileStream fileStream = new FileStream(outPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+                    using (BrotliStream compressionStream = new BrotliStream(GetStream(relativePath, 0), CompressionMode.Decompress, false))
                     {
-                        using (BrotliStream compressionStream = new BrotliStream(GetStream(relativePath, 0), CompressionMode.Decompress, false))
-                        {
-                            compressionStream.CopyTo(fileStream, BufferSize);
-                        }
-
+                        compressionStream.CopyTo(fileStream, BufferSize);
+                        
                         SaveStream(fileStream, fs);
                     }
                 }
@@ -96,11 +118,9 @@ namespace FilesUpdaterLib
                 {
                     using (FileStream fileStream = new FileStream(outPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
                     using (ConcatenatedStream concatenatedStream = new ConcatenatedStream(relativePath, totalChunks))
+                    using (BrotliStream compressionStream = new BrotliStream(concatenatedStream, CompressionMode.Decompress, false))
                     {
-                        using (BrotliStream compressionStream = new BrotliStream(concatenatedStream, CompressionMode.Decompress, false))
-                        {
-                            compressionStream.CopyTo(fileStream, BufferSize);
-                        }
+                        compressionStream.CopyTo(fileStream, BufferSize);
 
                         SaveStream(fileStream, fs);
                     }
@@ -161,6 +181,29 @@ namespace FilesUpdaterLib
                     }
                     catch { }
                 }
+            }
+        }
+        private static CompressionAlgorithm GetAlg(long size)
+        {
+            if (size < 15 * 1024 * 1024) //LZX for files smaller than 10 mb
+            {
+                return CompressionAlgorithm.LZX;
+            }
+            else if (size < 55 * 1024 * 1024) //XPRESS16K for files smaller than 50 mb
+            {
+                return CompressionAlgorithm.XPRESS16K;
+            }
+            else if (size < 125 * 1024 * 1024) //XPRESS8K for files smaller than 100 mb
+            {
+                return CompressionAlgorithm.XPRESS8K;
+            }
+            else if (size < 512 * 1024 * 1024)
+            {
+                return CompressionAlgorithm.XPRESS4K; //XPRESS4K for the rest of the files
+            }
+            else
+            {
+                return CompressionAlgorithm.NONE;
             }
         }
         public class ConcatenatedStream : Stream
@@ -229,28 +272,6 @@ namespace FilesUpdaterLib
                 }
 
                 base.Dispose(disposing);
-            }
-        }
-
-        private static CompressionAlgorithm GetAlg(long size)
-        {
-            return CompressionAlgorithm.NONE;
-
-            if (size < 10 * 1024 * 1024) //LZX for files smaller than 10 mb
-            {
-                return CompressionAlgorithm.LZX;
-            }
-            else if (size < 50 * 1024 * 1024) //XPRESS16K for files smaller than 75 mb
-            {
-                return CompressionAlgorithm.XPRESS16K;
-            }
-            else if (size < 100 * 1024 * 1024) //XPRESS8K for files smaller than 150 mb
-            {
-                return CompressionAlgorithm.XPRESS8K;
-            }
-            else
-            {
-                return CompressionAlgorithm.XPRESS4K; //XPRESS4K for the rest of the files
             }
         }
     }

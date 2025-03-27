@@ -94,6 +94,7 @@ namespace FilesUpdaterLib
                 string key = br.ReadString();
                 // Read the bool flag that tells us if the value is a nested dictionary
                 bool isNested = br.ReadBoolean();
+
                 if (isNested)
                 {
                     // Recursively decode the nested dictionary

@@ -3,7 +3,6 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Runtime.Intrinsics.X86;
 using System.Threading;
 using System.Threading.Tasks;
 using static AnsiHelper;
@@ -75,7 +74,7 @@ namespace FilesUpdaterLib
 #if DEBUG
             int threads = 1;
 #else
-            int threads = Environment.ProcessorCount * 2;
+            int threads = Math.Min(Environment.ProcessorCount * 2, 64);
 #endif
 
             Parallel.ForEach(Utils.InterleaveDictionary(filesToFix, Math.Max(filesToFix.Length / Environment.ProcessorCount, 4)), new ParallelOptions { MaxDegreeOfParallelism = threads }, file =>
@@ -167,14 +166,13 @@ namespace FilesUpdaterLib
             //Console.WriteLine(JsonConvert.SerializeObject(serverConfig));
 #endif
 
-            Parallel.ForEach(serverConfig.Files.OrderByDescending(c => c.Value.Size), new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Math.Min(Environment.ProcessorCount, 8)) }, keyPair =>
+            Parallel.ForEach(serverConfig.Files, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Math.Min(Environment.ProcessorCount, 8)) }, keyPair =>
             {
                 string file = keyPair.Key;
 
                 string filePath = Path.Combine(UserConfigStruct.InstallPath, file);
-                bool fileExist = File.Exists(filePath);
 
-                FileInfo? info = fileExist ? new FileInfo(filePath) : null;
+                FileInfo info = new FileInfo(filePath);
 
                 FileStruct remoteData = serverConfig.Files[file];
                 FileStruct localData = null;
@@ -183,11 +181,11 @@ namespace FilesUpdaterLib
 
                 if (!localExist) localData = new FileStruct();
 
-                bool modifiedSure = !localExist || info == null || remoteData.Hash != localData.Hash || info.Length != remoteData.Size;
+                bool modifiedSure = !localExist || info.Exists || remoteData.Hash != localData.Hash || info.Length != remoteData.Size;
 
-                if (modifiedSure || info.LastWriteTime.Ticks != localData.LastModified)
+                if (modifiedSure || info.LastWriteTimeUtc.Ticks != localData.LastModified)
                 {
-                    if (fileExist)
+                    if (info.Exists)
                     {
                         checkedFiles = true;
 
@@ -197,7 +195,7 @@ namespace FilesUpdaterLib
 
                         if (hash == remoteData.Hash)
                         {
-                            localData.LastModified = info.LastWriteTime.Ticks;
+                            localData.LastModified = info.LastWriteTimeUtc.Ticks;
                             localData.Size = info.Length;
                             localData.Hash = remoteData.Hash;
                             localConfig.Files[file] = localData;

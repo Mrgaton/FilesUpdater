@@ -10,6 +10,7 @@ using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using static AnsiHelper;
 using File = System.IO.File;
@@ -45,6 +46,18 @@ namespace FilesUpdater
         [DllImport("kernel32.dll")] private static extern bool FreeConsole();
         public static void Main(string[] args)
         {
+            Stopwatch sw = new Stopwatch();
+
+            for (int i = 0; i< 3; i++)
+            {
+                sw.Restart();
+
+                var res = FilesUpdaterLib.Hasher.Hash("C:\\Example\\sample.iso");
+
+                Console.WriteLine("Finished result = " + res + " with time of " + sw.ElapsedMilliseconds);
+            }
+            return;
+
 #if DEBUG
         if (args.Length > 0)
         {
