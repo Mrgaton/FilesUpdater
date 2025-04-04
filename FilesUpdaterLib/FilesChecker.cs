@@ -43,9 +43,11 @@ namespace FilesUpdaterLib
 
             ConfigStructure localConfig = new ConfigStructure();
 
+            bool configExist = File.Exists(LocalConfigPath);
+
             try
             {
-                if (File.Exists(LocalConfigPath))
+                if (configExist)
                 {
                     using (FileStream fs = File.Open(LocalConfigPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
                     {
@@ -69,90 +71,91 @@ namespace FilesUpdaterLib
 
             int fileCount = filesToFix.Length;
 
-            int index = 0;
-
 #if DEBUG
             int threads = 1;
 #else
-            int threads = Math.Min(Environment.ProcessorCount * 2, 64);
+            int threads = Math.Min(Environment.ProcessorCount * 2, 32 * 2);
 #endif
 
-            Parallel.ForEach(Utils.InterleaveDictionary(filesToFix, Math.Max(filesToFix.Length / Environment.ProcessorCount, 4)), new ParallelOptions { MaxDegreeOfParallelism = threads }, file =>
+            if (filesToFix.Length > 0)
             {
-                string filePath = Path.Combine(UserConfigStruct.InstallPath, file.Key);
+                int index = 0;
 
-            retry:
-
-                try
+                Parallel.ForEach(Utils.InterleaveDictionary(filesToFix, Math.Max(filesToFix.Length / Environment.ProcessorCount, 4)), new ParallelOptions { MaxDegreeOfParallelism = threads }, file =>
                 {
-                    FileInfo info = File.Exists(filePath) ? new FileInfo(filePath) : null;
+                    string filePath = Path.Combine(UserConfigStruct.InstallPath, file.Key);
 
-                    index++;
+                retry:
 
-                    ConsoleHelper.WriteLine(AnsiColors.Yellow, "Fixing ",
-                        AnsiColors.LightGray, '[',
-                        AnsiColors.BrightGreen, Math.Round((index / (double)fileCount) * 100, 1).ToString("0.0"), '%',
-                        AnsiColors.LightGray, "] ",
-                        AnsiColors.Silver, file.Key);
-
-                    ServerHelper.DownloadFile(file.Key, filePath, file.Value, config.ChunkSize);
-
-                    if (info == null)
+                    try
                     {
-                        info = new FileInfo(filePath);
-                    }
-                    else
-                    {
-                        info.Refresh();
-                    }
+                        FileStruct remoteFile = config.Files[file.Key];
 
-                    FileStruct remoteData = config.Files[file.Key];
-                    FileStruct localData = new FileStruct()
-                    {
-                        LastModified = info.LastWriteTime.Ticks,
-                        Size = info.Length,
-                        Hash = remoteData.Hash
-                    };
-
-                    localConfig.Files[file.Key] = localData;
-                }
-                catch (Exception ex)
-                {
-                    index--;
-
-                    if (ex is AggregateException)
-                    {
-                        Exception innerEx = ex.InnerException;
-
-                        while (innerEx != null)
+                        if (file.Value.Hash != remoteFile.Hash)
                         {
-                            Console.WriteLine(AnsiColors.Red + $"Inner exception: {innerEx.Message}");
-                            innerEx = innerEx.InnerException;
+                            index++;
+
+                            ConsoleHelper.WriteLine(AnsiColors.Yellow, "Fixing ",
+                                AnsiColors.LightGray, '[',
+                                AnsiColors.BrightGreen, Math.Round((index / (double)fileCount) * 100, 1).ToString("0.0"), '%',
+                                AnsiColors.LightGray, "] ",
+                                AnsiColors.Silver, file.Key);
+
+                            ServerHelper.DownloadFile(file.Key, filePath, file.Value, config.ChunkSize);
                         }
+
+                        FileInfo info = new FileInfo(filePath);
+
+                        FileStruct localData = new FileStruct()
+                        {
+                            LastModified = info.LastWriteTimeUtc.Ticks,
+                            Size = info.Length,
+                            Hash = remoteFile.Hash
+                        };
+
+                        localConfig.Files[file.Key] = localData;
                     }
-                    else
+                    catch (Exception ex)
                     {
-                        Console.WriteLine(AnsiColors.Red + "\nSomething went wrong retrying in " + (RetryTime++) + " seconds");
-                        Console.WriteLine(ex.ToString());
+                        index--;
+
+                        if (ex is AggregateException)
+                        {
+                            Exception innerEx = ex.InnerException;
+
+                            while (innerEx != null)
+                            {
+                                Console.WriteLine(AnsiColors.Red + $"Inner exception: {innerEx.Message}");
+                                innerEx = innerEx.InnerException;
+                            }
+                        }
+                        else
+                        {
+                            Console.WriteLine(AnsiColors.Red + "\nSomething went wrong retrying in " + (RetryTime++) + " seconds");
+                            Console.WriteLine(ex.ToString());
+                        }
+
+                        Console.ForegroundColor = ConsoleColor.DarkCyan;
+                        Thread.Sleep(RetryTime * 1000);
+
+                        goto retry;
                     }
+                });
 
-                    Console.ForegroundColor = ConsoleColor.DarkCyan;
-                    Thread.Sleep(RetryTime * 1000);
-
-                    goto retry;
+                if (index > 0)
+                {
+                    Console.WriteLine();
                 }
-            });
-
-            if (index > 0)
-            {
-                Console.WriteLine();
             }
 
-            using (FileStream fs = File.Open(LocalConfigPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite))
+            if (!configExist || filesToFix.Length > 0)
             {
-                fs.SetLength(0);
+                using (FileStream fs = File.Open(LocalConfigPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite))
+                {
+                    fs.SetLength(0);
 
-                Utils.Serialize(fs, localConfig);
+                    Utils.Serialize(fs, localConfig);
+                }
             }
         }
 
@@ -166,7 +169,7 @@ namespace FilesUpdaterLib
             //Console.WriteLine(JsonConvert.SerializeObject(serverConfig));
 #endif
 
-            Parallel.ForEach(serverConfig.Files, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Math.Min(Environment.ProcessorCount, 8)) }, keyPair =>
+            Parallel.ForEach(serverConfig.Files, new ParallelOptions { MaxDegreeOfParallelism = Math.Min(Environment.ProcessorCount, 16)}, keyPair =>
             {
                 string file = keyPair.Key;
 
@@ -177,11 +180,11 @@ namespace FilesUpdaterLib
                 FileStruct remoteData = serverConfig.Files[file];
                 FileStruct localData = null;
 
-                bool localExist = localConfig.Files.TryGetValue(file, out localData);
+                bool lcExist = localConfig.Files.TryGetValue(file, out localData);
 
-                if (!localExist) localData = new FileStruct();
+                if (!lcExist) localData = new FileStruct();
 
-                bool modifiedSure = !localExist || info.Exists || remoteData.Hash != localData.Hash || info.Length != remoteData.Size;
+                bool modifiedSure = !lcExist || !info.Exists || remoteData.Hash != localData.Hash || info.Length != remoteData.Size;
 
                 if (modifiedSure || info.LastWriteTimeUtc.Ticks != localData.LastModified)
                 {
@@ -195,11 +198,9 @@ namespace FilesUpdaterLib
 
                         if (hash == remoteData.Hash)
                         {
-                            localData.LastModified = info.LastWriteTimeUtc.Ticks;
-                            localData.Size = info.Length;
-                            localData.Hash = remoteData.Hash;
-                            localConfig.Files[file] = localData;
-                            return;
+                            keyPair.Value.LastModified = info.LastWriteTimeUtc.Ticks;
+                            keyPair.Value.Size = info.Length;
+                            keyPair.Value.Hash = hash;
                         }
                     }
 

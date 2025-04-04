@@ -3,15 +3,11 @@ using FilesUpdater.Properties;
 using FilesUpdaterLib;
 using IWshRuntimeLibrary;
 using Microsoft.Win32;
-using System;
 using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
-using System.Threading;
-using System.Threading.Tasks;
-using System.Windows.Forms;
 using static AnsiHelper;
 using File = System.IO.File;
 
@@ -46,39 +42,40 @@ namespace FilesUpdater
         [DllImport("kernel32.dll")] private static extern bool FreeConsole();
         public static void Main(string[] args)
         {
-            Stopwatch sw = new Stopwatch();
 
-            for (int i = 0; i< 3; i++)
-            {
-                sw.Restart();
+            /* Stopwatch sw = new Stopwatch();
 
-                var res = FilesUpdaterLib.Hasher.Hash("C:\\Example\\sample.iso");
+             for (int i = 0; i< 3; i++)
+             {
+                 sw.Restart();
 
-                Console.WriteLine("Finished result = " + res + " with time of " + sw.ElapsedMilliseconds);
-            }
-            return;
+                 var res = FilesUpdaterLib.Hasher.Hash("C:\\Example\\sample.iso");
+
+                 Console.WriteLine("Finished result = " + res + " with time of " + sw.ElapsedMilliseconds);
+             }
+             return;*/
 
 #if DEBUG
-        if (args.Length > 0)
-        {
-            switch (args[0])
+            if (args.Length > 0)
             {
-                case "config":
-                    Console.WriteLine(string.Join("\n", Directory.GetFiles(".")));
+                switch (args[0])
+                {
+                    case "config":
+                        Console.WriteLine(string.Join("\n", Directory.GetFiles(".")));
 
-                    var lib = File.ReadAllBytes("FilesUpdaterLib.dll").Compress();
-                    File.WriteAllBytes("..\\..\\Resources\\lib", lib);
+                        var lib = File.ReadAllBytes("FilesUpdaterLib.dll").Compress();
+                        File.WriteAllBytes("..\\..\\Resources\\lib", lib);
 
-                    var data = Encoding.UTF8.GetBytes(string.Join("\n", File.ReadAllLines("..\\..\\updater.config.ini").Where(l => !string.IsNullOrWhiteSpace(l)).Select(l => l.Trim()))).Compress();
-                    File.WriteAllBytes("..\\..\\Resources\\config", data);
-                    return;
+                        var data = Encoding.UTF8.GetBytes(string.Join("\n", File.ReadAllLines("..\\..\\updater.config.ini").Where(l => !string.IsNullOrWhiteSpace(l)).Select(l => l.Trim()))).Compress();
+                        File.WriteAllBytes("..\\..\\Resources\\config", data);
+                        return;
+                }
             }
-        }
 #endif
 
         checkNet:
 
-            if (!CheckNet())
+            /*if (!CheckNet())
             {
                 Console.WriteLine("Waiting internet conection...");
 
@@ -94,127 +91,125 @@ namespace FilesUpdater
                 Console.Clear();
 
                 goto checkNet;
-            }
-            else
+            }*/
+
+            AllocConsole();
+
+            var standardOutput = new StreamWriter(Console.OpenStandardOutput())
             {
-                AllocConsole();
+                AutoFlush = true
+            };
 
-                var standardOutput = new StreamWriter(Console.OpenStandardOutput())
+            Console.SetOut(standardOutput);
+            Console.SetError(standardOutput);
+            IntPtr handle = GetStdHandle(STD_OUTPUT_HANDLE);
+            GetConsoleMode(handle, out uint mode);
+            SetConsoleMode(handle, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+
+            UserConfigStruct.LoadFrom(Resources.updater_config); // Replace("UserConfig","config")
+
+            var regInstallPath = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\" + UserConfigStruct.ProyectName;
+
+            //CheckAndDownloadLibs();
+
+            //args = ["compile", "C:\\Example\\Input"];
+
+            if (args.Length > 0)
+            {
+                switch (args[0])
                 {
-                    AutoFlush = true
-                };
+                    /*case "compile":
+                        //string path =  Path.GetFullPath(Utils.CurrentPath + (args.Length > 1 && !string.IsNullOrEmpty(args[1]) ? '\\' + args[1].TrimStart('\\') : null));
 
-                Console.SetOut(standardOutput);
-                Console.SetError(standardOutput);
-                IntPtr handle = GetStdHandle(STD_OUTPUT_HANDLE);
-                GetConsoleMode(handle, out uint mode);
-                SetConsoleMode(handle, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+                        string path = Path.GetFullPath(args[1]);
 
-                UserConfigStruct.LoadFrom(Resources.updater_config); // Replace("UserConfig","config")
+                        //Console.WriteLine(path);
 
-                var regInstallPath = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\" + UserConfigStruct.ProyectName;
+                        Directory.SetCurrentDirectory(path);
 
-                //CheckAndDownloadLibs();
+                        Compiler.Compile(path);
+                        return;*/
 
-                //args = ["compile", "C:\\Example\\Input"];
+                    case "uninstall":
+                        var result = MessageBox.Show("Do you want to uninstall this software?", UserConfigStruct.ProyectName, MessageBoxButtons.OKCancel, MessageBoxIcon.Question);
 
-                if (args.Length > 0)
-                {
-                    switch (args[0])
-                    {
-                        /*case "compile":
-                            //string path =  Path.GetFullPath(Utils.CurrentPath + (args.Length > 1 && !string.IsNullOrEmpty(args[1]) ? '\\' + args[1].TrimStart('\\') : null));
+                    retry:
 
-                            string path = Path.GetFullPath(args[1]);
-
-                            //Console.WriteLine(path);
-
-                            Directory.SetCurrentDirectory(path);
-
-                            Compiler.Compile(path);
-                            return;*/
-
-                        case "uninstall":
-                            var result = MessageBox.Show("Do you want to uninstall this software?", UserConfigStruct.ProyectName, MessageBoxButtons.OKCancel, MessageBoxIcon.Question);
-
-                        retry:
-
-                            try
-                            {
-                                if (result == DialogResult.OK)
-                                {
-                                    Directory.Delete(UserConfigStruct.InstallPath, true);
-                                }
-
-                                MessageBox.Show("All files removed sucessfully", UserConfigStruct.ProyectName, MessageBoxButtons.OK, MessageBoxIcon.Information);
-                            }
-                            catch (Exception ex)
-                            {
-                                result = MessageBox.Show(ex.ToString(), UserConfigStruct.ProyectName, MessageBoxButtons.RetryCancel, MessageBoxIcon.Error);
-
-                                if (result == DialogResult.Retry)
-                                {
-                                    goto retry;
-                                }
-                            }
-                            return;
-                    }
-                }
-
-                if (!IsDotNetRuntimeInstalled(UserConfigStruct.RuntimeVer))
-                {
-                    //Console.WriteLine($"Installing .NET {RuntimeVersion} runtime.");
-
-                    if (string.IsNullOrEmpty(RunCommand("winget", "-v")))
-                    {
-                        Process.Start(new ProcessStartInfo
+                        try
                         {
-                            FileName = "powershell.exe",
-                            Arguments = string.Format(
-                                Dec([0x0B, 0x1C, 0x80, 0x2D, 0x4E, 0x6F, 0x50, 0x72, 0x6F, 0x66, 0x69, 0x6C, 0x65, 0x20, 0x2D, 0x4E, 0x6F, 0x4C, 0x6F, 0x67, 0x6F, 0x20, 0x2D, 0x45, 0x78, 0x65, 0x63, 0x75, 0x74, 0x69, 0x6F, 0x6E, 0x50, 0x6F, 0x6C, 0x69, 0x63, 0x79, 0x20, 0x42, 0x79, 0x70, 0x61, 0x73, 0x73, 0x20, 0x2D, 0x43, 0x6F, 0x6D, 0x6D, 0x61, 0x6E, 0x64, 0x20, 0x22, 0x7B, 0x30, 0x7D, 0x22, 0x03]),
-                                wingetPowershellScript
-                                ),
-                            UseShellExecute = false,
-                            CreateNoWindow = false
-                        }).WaitForExit();
-                    }
+                            if (result == DialogResult.OK)
+                            {
+                                Directory.Delete(UserConfigStruct.InstallPath, true);
+                            }
 
-                    RunCommand("winget", $"install --id Microsoft.DotNet.DesktopRuntime.{UserConfigStruct.RuntimeVer.Split('.')[0]} -e --accept-source-agreements", false);
-                }
+                            MessageBox.Show("All files removed successfully", UserConfigStruct.ProyectName, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        }
+                        catch (Exception ex)
+                        {
+                            result = MessageBox.Show(ex.ToString(), UserConfigStruct.ProyectName, MessageBoxButtons.RetryCancel, MessageBoxIcon.Error);
 
-                string shct = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"Microsoft\Windows\Start Menu\Programs", UserConfigStruct.ProyectName + ".lnk");
-
-                if (!File.Exists(shct) || System.IO.File.GetLastWriteTime(shct).TimeOfDay.TotalDays >= 2)
-                {
-                    if (Registry.LocalMachine.OpenSubKey(regInstallPath, true) != null)
+                            if (result == DialogResult.Retry)
+                            {
+                                goto retry;
+                            }
+                        }
                         return;
-
-                    // Relaunch elevated if not already running as admin.
-                    if (!new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator))
-                    {
-                        Process.Start(new ProcessStartInfo
-                        {
-                            FileName = Process.GetCurrentProcess().MainModule.FileName,
-                            Arguments = string.Join(" ", Environment.GetCommandLineArgs()),
-                            UseShellExecute = true,
-                            Verb = "runas"
-                        });
-                        Environment.Exit(0);
-                    }
-
-                    // Create and set registry key values.
-                    using (var key = Registry.LocalMachine.CreateSubKey(regInstallPath))
-                    {
-                        key?.SetValue("DisplayName", UserConfigStruct.ProyectName + " Uninstaller", RegistryValueKind.String);
-                        key?.SetValue("Publisher", "TnfCorp", RegistryValueKind.String);
-                        key?.SetValue("UninstallString", $"\"{Assembly.GetEntryAssembly().Location}\" uninstall", RegistryValueKind.String);
-                    }
-
-                    WshShell shell = new WshShell();
-                    IWshShortcut shortcut = (IWshShortcut)shell.CreateShortcut(shct);
-                    shortcut.TargetPath = Utils.ExecutablePath;
-                    shortcut.Save();
                 }
+            }
+
+            if (!string.IsNullOrEmpty(UserConfigStruct.RuntimeVer) && !IsDotNetRuntimeInstalled(UserConfigStruct.RuntimeVer))
+            {
+                //Console.WriteLine($"Installing .NET {RuntimeVersion} runtime.");
+
+                if (string.IsNullOrEmpty(RunCommand("winget", "-v")))
+                {
+                    Process.Start(new ProcessStartInfo
+                    {
+                        FileName = "powershell.exe",
+                        Arguments = string.Format(
+                            Dec([0x0B, 0x1C, 0x80, 0x2D, 0x4E, 0x6F, 0x50, 0x72, 0x6F, 0x66, 0x69, 0x6C, 0x65, 0x20, 0x2D, 0x4E, 0x6F, 0x4C, 0x6F, 0x67, 0x6F, 0x20, 0x2D, 0x45, 0x78, 0x65, 0x63, 0x75, 0x74, 0x69, 0x6F, 0x6E, 0x50, 0x6F, 0x6C, 0x69, 0x63, 0x79, 0x20, 0x42, 0x79, 0x70, 0x61, 0x73, 0x73, 0x20, 0x2D, 0x43, 0x6F, 0x6D, 0x6D, 0x61, 0x6E, 0x64, 0x20, 0x22, 0x7B, 0x30, 0x7D, 0x22, 0x03]),
+                            wingetPowershellScript
+                            ),
+                        UseShellExecute = false,
+                        CreateNoWindow = false
+                    }).WaitForExit();
+                }
+
+                RunCommand("winget", $"install --id Microsoft.DotNet.DesktopRuntime.{UserConfigStruct.RuntimeVer.Split('.')[0]} -e --accept-source-agreements", false);
+            }
+
+            string shct = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"Microsoft\Windows\Start Menu\Programs", UserConfigStruct.ProyectName + ".lnk");
+
+            if (!File.Exists(shct) || System.IO.File.GetLastWriteTime(shct).TimeOfDay.TotalDays >= 2)
+            {
+                if (Registry.LocalMachine.OpenSubKey(regInstallPath, true) != null)
+                    return;
+
+                // Relaunch elevated if not already running as admin.
+                if (!new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator))
+                {
+                    Process.Start(new ProcessStartInfo
+                    {
+                        FileName = Process.GetCurrentProcess().MainModule.FileName,
+                        Arguments = string.Join(" ", Environment.GetCommandLineArgs()),
+                        UseShellExecute = true,
+                        Verb = "runas"
+                    });
+                    Environment.Exit(0);
+                }
+
+                // Create and set registry key values.
+                using (var key = Registry.LocalMachine.CreateSubKey(regInstallPath))
+                {
+                    key?.SetValue("DisplayName", UserConfigStruct.ProyectName + " Uninstaller", RegistryValueKind.String);
+                    key?.SetValue("Publisher", "TnfCorp", RegistryValueKind.String);
+                    key?.SetValue("UninstallString", $"\"{Assembly.GetEntryAssembly().Location}\" uninstall", RegistryValueKind.String);
+                }
+
+                WshShell shell = new WshShell();
+                IWshShortcut shortcut = (IWshShortcut)shell.CreateShortcut(shct);
+                shortcut.TargetPath = Utils.ExecutablePath;
+                shortcut.Save();
 
                 try
                 {
@@ -224,8 +219,17 @@ namespace FilesUpdater
                     }
                 }
                 catch { }
+            }
 
+            try
+            {
                 FilesChecker.Check();
+            }
+            catch (Exception ex)
+            {
+                Console.ForegroundColor = ConsoleColor.Red;
+                Console.WriteLine();
+                Console.WriteLine(ex.ToString());
             }
 
 #if !DEBUG
@@ -274,13 +278,13 @@ namespace FilesUpdater
             Process.Start(new ProcessStartInfo()
             {
                 FileName = execPath,
-                Arguments = Utils.CurrentAssembly.Location+ " -updater_check",
+                Arguments = Utils.CurrentAssembly.Location + " -updater_check",
                 UseShellExecute = false,
             });
 
             FreeConsole();
 
-            Thread.Sleep(15 * 1000);
+            //Thread.Sleep(15 * 1000);
 
             return;
         }

@@ -7,8 +7,8 @@ namespace FilesUpdaterLib
     public static class UserConfigStruct
     {
         public static bool Loaded { get; set; } = false;
-        public static string ServerEndpoint { get; set; } = "https://example.com/example/.udp/";
-        public static string RuntimeVer { get; set; } = "https://example.com/example/.udp/";
+        public static string ServerEndpoint { get; set; }
+        public static string RuntimeVer { get; set; }
 
         public static string ProyectName { get; set; }
 

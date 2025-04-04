@@ -1,6 +1,5 @@
 ﻿using FilesUpdaterLib;
 using System.Diagnostics;
-using System.IO.Compression;
 
 namespace FilesCompiler
 {
@@ -11,20 +10,31 @@ namespace FilesCompiler
             Console.WriteLine("FilesCompiler!!!!");
 
             //args = ["compile", "..\\..\\..\\..\\FilesUpdater\\updater.config.ini", "C:\\Example\\Input"];
+            args = ["git", "C:\\Example\\Input", "https://example.com/example/repository.git"];
 
             Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.Idle;
 
             if (args.Length > 0)
             {
-                if (string.Equals(args[0],"compile",StringComparison.InvariantCultureIgnoreCase))
-                {
-                    Console.WriteLine("Ussage: compile 'configFile' 'pathToCompile'");
+                Console.WriteLine(@"Usage:
+    compile 'configFile' 'pathToCompile'
+    git  'filesDir' 'repoUrl'");
 
+                if (string.Equals(args[0], "compile", StringComparison.InvariantCultureIgnoreCase))
+                {
                     Console.WriteLine(Path.GetFullPath(args[1]));
 
                     UserConfigStruct.LoadFrom(File.ReadAllText(args[1]));
 
                     Compiler.Compile(args[2] ?? ".");
+                }
+                else if (string.Equals(args[0], "git", StringComparison.InvariantCultureIgnoreCase))
+                {
+                    string path = Path.GetFullPath(args[1]);
+
+                    Console.WriteLine(path);
+
+                    GitConfigure.SetupAndPushNewRepoHistory(path, args[2]);
                 }
                 else
                 {

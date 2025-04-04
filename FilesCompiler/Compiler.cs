@@ -240,6 +240,9 @@ namespace FilesUpdaterLib
              using (FileStream originalStream = new FileStream(sourceFile, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: BufferSize))
              using (FileStream compressedStream = new FileStream(destinationFile, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None, bufferSize: BufferSize))
              {
+
+                
+
                  // Create the BrotliEncoder with maximum quality (11) and maximum window size (24).
 
                  int quality = 11;

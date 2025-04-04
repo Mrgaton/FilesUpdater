@@ -15,7 +15,6 @@ namespace FilesUpdaterLib
         [JsonProperty("r")]
         public int Revision { get; set; }*/
 
-
         public int ChunkSize { get; set; }
         public ConcurrentDictionary<string, FileStruct> Files { get; set; }
 

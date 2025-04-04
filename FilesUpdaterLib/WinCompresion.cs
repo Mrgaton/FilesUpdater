@@ -10,7 +10,8 @@ namespace FilesUpdaterLib
         private static extern int WofSetFileDataLocation(
             IntPtr FileHandle,
             uint Provider,
-            IntPtr ExternalFileInfo,
+            IntPtr External
+            ,
             uint Length
         );
 

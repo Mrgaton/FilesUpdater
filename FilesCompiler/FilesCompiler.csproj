@@ -5,11 +5,12 @@
     <TargetFramework>net9.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>True</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
     <Compile Include="..\..\..\CSharp Shared\AnsiHelper.cs" Link="AnsiHelper.cs" />
-    <Compile Include="..\..\..\CSharp Shared\Crc32CAlgorithm.cs" Link="Crc32Algorithm.cs" />
+    <Compile Include="..\..\..\CSharp Shared\Crc32CAlgorithm.cs" Link="Crc32CAlgorithm.cs" />
     <Compile Include="..\..\..\CSharp Shared\IniReader.cs" Link="IniReader.cs" />
     <Compile Include="..\FilesUpdaterLib\ConsoleHelper.cs" Link="ConsoleHelper.cs" />
     <Compile Include="..\FilesUpdaterLib\Helper\Hasher.cs" Link="Hasher.cs" />

@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <LangVersion>preview</LangVersion>
-    <TargetFramework>net9.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows7.0</TargetFramework>
     <RootNamespace>FilesUpdaterLib</RootNamespace>
     <EnforceCodeStyleInBuild>False</EnforceCodeStyleInBuild>
     <EnableNETAnalyzers>True</EnableNETAnalyzers>
@@ -11,7 +11,7 @@
 
   <ItemGroup>
     <Compile Include="..\..\..\CSharp Shared\AnsiHelper.cs" Link="Helper\AnsiHelper.cs" />
-    <Compile Include="..\..\..\CSharp Shared\Crc32CAlgorithm.cs" Link="Helper\Crc32Algorithm.cs" />
+    <Compile Include="..\..\..\CSharp Shared\Crc32CAlgorithm.cs" Link="Helper\Crc32CAlgorithm.cs" />
     <Compile Include="..\..\..\CSharp Shared\IniReader.cs" Link="Helper\IniReader.cs" />
   </ItemGroup>
 

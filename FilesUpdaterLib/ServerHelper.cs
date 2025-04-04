@@ -5,6 +5,7 @@ using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using static AnsiHelper;
 using static FilesUpdaterLib.WinCompresion;
 
@@ -79,8 +80,7 @@ namespace FilesUpdaterLib
             {
                 HttpResponseMessage res = client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead).Result;
                 
-                    return res.Content.ReadAsStreamAsync().Result;
-                
+                return res.Content.ReadAsStreamAsync().Result;
             }
         }
         private static void SaveStream(FileStream fileStream, FileStruct fs)
