@@ -91,7 +91,9 @@ namespace FilesUpdaterLib
                     {
                         FileStruct remoteFile = config.Files[file.Key];
 
-                        if (file.Value.Hash != remoteFile.Hash)
+                        FileInfo info = new FileInfo(filePath);
+
+                        if (!info.Exists || file.Value.Hash != remoteFile.Hash)
                         {
                             index++;
 
@@ -104,7 +106,7 @@ namespace FilesUpdaterLib
                             ServerHelper.DownloadFile(file.Key, filePath, file.Value, config.ChunkSize);
                         }
 
-                        FileInfo info = new FileInfo(filePath);
+                        info.Refresh();
 
                         FileStruct localData = new FileStruct()
                         {

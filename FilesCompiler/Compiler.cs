@@ -5,8 +5,10 @@ using System;
 using System.Buffers;
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Drawing;
 using System.IO;
 using System.IO.Compression;
+using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Xml.Linq;
 
@@ -14,8 +16,137 @@ namespace FilesUpdaterLib
 {
     public static class Compiler
     {
+        static class IconExtractor
+        {
+            // Resource types
+            static readonly IntPtr RT_GROUP_ICON = (IntPtr)14;
+            static readonly IntPtr RT_ICON = (IntPtr)3;
+            const uint LOAD_LIBRARY_AS_DATAFILE = 0x00000002;
+
+            // Structures for parsing RT_GROUP_ICON
+            [StructLayout(LayoutKind.Sequential, Pack = 2)]
+            struct GRPICONDIR
+            {
+                public short reserved;   // must be 0
+                public short type;       // 1 for icons
+                public short count;      // number of entries
+            }
+            [StructLayout(LayoutKind.Sequential, Pack = 1)]
+            struct GRPICONDIRENTRY
+            {
+                public byte width;
+                public byte height;
+                public byte colorCount;
+                public byte reserved;
+                public short planes;
+                public short bitCount;
+                public int bytesInRes;
+                public short id;         // resource ID
+            }
+
+            // P/Invoke declarations
+            [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Auto)]
+            static extern IntPtr LoadLibraryEx(string lpFileName, IntPtr hFile, uint dwFlags);
+            [DllImport("kernel32.dll", SetLastError = true)]
+            static extern bool FreeLibrary(IntPtr hModule);
+            [DllImport("kernel32.dll", CharSet = CharSet.Auto)]
+            static extern IntPtr FindResource(IntPtr hModule, IntPtr lpName, IntPtr lpType);
+            [DllImport("kernel32.dll", SetLastError = true)]
+            static extern IntPtr LoadResource(IntPtr hModule, IntPtr hResInfo);
+            [DllImport("kernel32.dll")]
+            static extern IntPtr LockResource(IntPtr hResData);
+            [DllImport("kernel32.dll", SetLastError = true)]
+            static extern uint SizeofResource(IntPtr hModule, IntPtr hResInfo);
+            [DllImport("user32.dll")]
+            static extern IntPtr CreateIconFromResourceEx(
+                IntPtr presbits, uint cb, bool fIcon, uint version,
+                int cxDesired, int cyDesired, uint flags);
+            [DllImport("user32.dll", SetLastError = true)]
+            static extern bool DestroyIcon(IntPtr hIcon);
+            [DllImport("kernel32.dll", CharSet = CharSet.Auto)]
+            static extern bool EnumResourceNames(
+                IntPtr hModule, IntPtr lpszType,
+                EnumResNameProc lpEnumFunc, IntPtr lParam);
+            delegate bool EnumResNameProc(
+                IntPtr hModule, IntPtr lpszType, IntPtr lpszName, IntPtr lParam);
+
+            public static List<Icon> ExtractAll(string exePath, int maxSize = 256)
+            {
+                var output = new List<Icon>();
+                IntPtr hMod = LoadLibraryEx(exePath, IntPtr.Zero, LOAD_LIBRARY_AS_DATAFILE);
+                if (hMod == IntPtr.Zero) return output;
+
+                // Enumerate every RT_GROUP_ICON entry
+                EnumResourceNames(hMod, RT_GROUP_ICON, (h, t, name, lparam) =>
+                {
+                    // Load the GROUP_ICON data
+                    var hResInfo = FindResource(hMod, name, RT_GROUP_ICON);
+                    var hResData = LoadResource(hMod, hResInfo);
+                    var ptrDir = LockResource(hResData);
+
+                    // Read header
+                    var dir = Marshal.PtrToStructure<GRPICONDIR>(ptrDir);
+                    int count = dir.count;
+                    int entrySz = Marshal.SizeOf<GRPICONDIRENTRY>();
+
+                    // Pick the entry with largest width×height
+                    GRPICONDIRENTRY bestEntry = default;
+                    IntPtr basePtr = ptrDir + Marshal.SizeOf<GRPICONDIR>();
+                    for (int i = 0; i < count; i++)
+                    {
+                        var entPtr = IntPtr.Add(ptrDir, Marshal.SizeOf<GRPICONDIR>() + i * entrySz);
+                        var entry = Marshal.PtrToStructure<GRPICONDIRENTRY>(entPtr);
+                        if (bestEntry.id == 0
+                            || entry.width * entry.height > bestEntry.width * bestEntry.height)
+                        {
+                            bestEntry = entry;
+                        }
+                    }
+
+                    // Load the raw icon bits by resource ID
+                    var hIconRes = FindResource(hMod, (IntPtr)bestEntry.id, RT_ICON);
+                    var hIconData = LoadResource(hMod, hIconRes);
+                    var ptrBits = LockResource(hIconData);
+                    uint size = SizeofResource(hMod, hIconRes);
+
+                    // Create an HICON (this will give you the full PNG-based image if embedded)
+                    IntPtr hIcon = CreateIconFromResourceEx(
+                        ptrBits, size, true, 0x00030000,
+                        maxSize, maxSize, 0);
+
+                    if (hIcon != IntPtr.Zero)
+                    {
+                        // Wrap in System.Drawing.Icon
+                        var ico = (Icon)Icon.FromHandle(hIcon).Clone();
+                        DestroyIcon(hIcon);
+                        output.Add(ico);
+                    }
+
+                    return true;    // continue enumeration
+                }, IntPtr.Zero);
+
+                FreeLibrary(hMod);
+                return output;
+            }
+        }
         public static void Compile(string? path = null)
         {
+            var exe = Directory.GetFiles(path, "*.exe").FirstOrDefault();
+            if (exe == null) return;
+
+            var icons = IconExtractor.ExtractAll(exe, maxSize: 256);
+            if (icons.Count == 0) return;
+
+            var biggest = icons
+                .OrderByDescending(ic => ic.Width * ic.Height)
+                .First();
+
+
+            // 4) Save to disk
+            using var fsa = File.OpenWrite("..\\..\\..\\..\\FilesUpdater\\app.ico");
+            biggest.Save(fsa);
+
+
             string tarjetPath = path ?? UserConfigStruct.InstallPath;
             string outputPath = Path.Combine(tarjetPath, Utils.OutputFolder);
 
@@ -240,43 +371,9 @@ namespace FilesUpdaterLib
              using (FileStream originalStream = new FileStream(sourceFile, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: BufferSize))
              using (FileStream compressedStream = new FileStream(destinationFile, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None, bufferSize: BufferSize))
              {
-
-                
-
                  // Create the BrotliEncoder with maximum quality (11) and maximum window size (24).
 
-                 int quality = 11;
-
-                 /*if (originalStream.Length > 500 * 1024 * 1024)
-                 {
-                     quality = 2;
-                 }
-                 else if (originalStream.Length > 250 * 1024 * 1024)
-                 {
-                     quality = 3;
-                 }
-                 else */
-                
-                if (originalStream.Length > 125 * 1024 * 1024)
-                 {
-                     quality = 4;
-                 }
-                 else if (originalStream.Length > 100 * 1024 * 1024)
-                 {
-                     quality = 5;
-                 }
-                 else if (originalStream.Length > 75 * 1024 * 1024)
-                 {
-                     quality = 7;
-                 }
-                 else if (originalStream.Length > 55 * 1024 * 1024)
-                 {
-                     quality = 9;
-                 }
-                 else if (originalStream.Length > 25 * 1024 * 1024)
-                 {
-                     quality = 10;
-                 }
+                 int quality = SelectQuality(originalStream.Length);
 
                  //Console.WriteLine("Compressing " + sourceFile + " with quality " + quality);
 
@@ -363,6 +460,15 @@ namespace FilesUpdaterLib
                      }
                  }
              }
-         }
+        }
+        private static int SelectQuality(long length)
+        {
+            if (length > 125L << 20) return 4;
+            else if (length > 100L << 20) return 5;
+            else if (length > 75L << 20) return 7;
+            else if (length > 55L << 20) return 9;
+            else if (length > 25L << 20) return 10;
+            else return 11;
+        }
     }
 }

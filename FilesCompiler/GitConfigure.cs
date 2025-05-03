@@ -83,8 +83,8 @@ namespace FilesCompiler
         private const string TempBranchName = "temp-initial-commit";
 
         //Ai generated im lazy to do it
-        private const int BatchSizeLimitBytes = 99 * 1024 * 1024;
-        public static void SetupAndPushNewRepoHistory(string repoDirectory, string remoteUrl, string finalBranchName = "master")
+        private const int BatchSizeLimitBytes = 99 * 1024 * 1024 * 5;
+        public static void SetupAndPushNewRepoHistory(string repoDirectory, string remoteUrl, string finalBranchName = "main")
         {
 
             // --- 1. Validation and Preparation ---

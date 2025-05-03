@@ -32,7 +32,7 @@ namespace FilesUpdaterLib
         {
             try
             {
-                var reader = new IniReader(Environment.ExpandEnvironmentVariables(data));
+                var reader = new IniReader(data);
 
                 ProyectName = reader.GetValue("ProyectName");
                 RuntimeVer = reader.GetValue("RuntimeVer");
@@ -43,7 +43,7 @@ namespace FilesUpdaterLib
                 RemoveEmptyDirs = bool.Parse(reader.GetValue("RemoveEmptyDirs"));
                 CreateStartIcon = bool.Parse(reader.GetValue("CreateStartIcon"));
 
-                InstallPath = reader.GetValue("InstallPath");
+                InstallPath = Environment.ExpandEnvironmentVariables(reader.GetValue("InstallPath"));
 
                 ExcludedExtensions = ParseArray(reader.GetValue("ExcludedExtensions").ToLower());
                 ExcludedFiles = CleanPaths(ParseArray(reader.GetValue("ExcludedFiles").ToLower()).Union(Utils.StaticExcludedFiles));

@@ -106,7 +106,7 @@ namespace FilesUpdater
             GetConsoleMode(handle, out uint mode);
             SetConsoleMode(handle, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
 
-            UserConfigStruct.LoadFrom(Resources.updater_config); // Replace("UserConfig","config")
+            UserConfigStruct.LoadFrom(Encoding.UTF8.GetString(Resources.updater_config)); // Replace("UserConfig","config")
 
             var regInstallPath = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\" + UserConfigStruct.ProyectName;
 
@@ -182,43 +182,35 @@ namespace FilesUpdater
 
             if (!File.Exists(shct) || System.IO.File.GetLastWriteTime(shct).TimeOfDay.TotalDays >= 2)
             {
-                if (Registry.LocalMachine.OpenSubKey(regInstallPath, true) != null)
-                    return;
-
-                // Relaunch elevated if not already running as admin.
-                if (!new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator))
+                if (Registry.LocalMachine.OpenSubKey(regInstallPath, true) == null)
                 {
-                    Process.Start(new ProcessStartInfo
+
+                    // Relaunch elevated if not already running as admin.
+                    if (!new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator))
                     {
-                        FileName = Process.GetCurrentProcess().MainModule.FileName,
-                        Arguments = string.Join(" ", Environment.GetCommandLineArgs()),
-                        UseShellExecute = true,
-                        Verb = "runas"
-                    });
-                    Environment.Exit(0);
-                }
-
-                // Create and set registry key values.
-                using (var key = Registry.LocalMachine.CreateSubKey(regInstallPath))
-                {
-                    key?.SetValue("DisplayName", UserConfigStruct.ProyectName + " Uninstaller", RegistryValueKind.String);
-                    key?.SetValue("Publisher", "TnfCorp", RegistryValueKind.String);
-                    key?.SetValue("UninstallString", $"\"{Assembly.GetEntryAssembly().Location}\" uninstall", RegistryValueKind.String);
-                }
-
-                WshShell shell = new WshShell();
-                IWshShortcut shortcut = (IWshShortcut)shell.CreateShortcut(shct);
-                shortcut.TargetPath = Utils.ExecutablePath;
-                shortcut.Save();
-
-                try
-                {
-                    foreach (var proc in Process.GetProcessesByName(UserConfigStruct.ProyectName))
-                    {
-                        proc.Kill();
+                        Process.Start(new ProcessStartInfo
+                        {
+                            FileName = Process.GetCurrentProcess().MainModule.FileName,
+                            Arguments = string.Join(" ", Environment.GetCommandLineArgs()),
+                            UseShellExecute = true,
+                            Verb = "runas"
+                        });
+                        Environment.Exit(0);
                     }
+
+                    // Create and set registry key values.
+                    using (var key = Registry.LocalMachine.CreateSubKey(regInstallPath))
+                    {
+                        key?.SetValue("DisplayName", UserConfigStruct.ProyectName + " Uninstaller", RegistryValueKind.String);
+                        key?.SetValue("Publisher", "TnfCorp", RegistryValueKind.String);
+                        key?.SetValue("UninstallString", $"\"{Assembly.GetEntryAssembly().Location}\" uninstall", RegistryValueKind.String);
+                    }
+
+                    WshShell shell = new WshShell();
+                    IWshShortcut shortcut = (IWshShortcut)shell.CreateShortcut(shct);
+                    shortcut.TargetPath = Utils.ExecutablePath;
+                    shortcut.Save();
                 }
-                catch { }
             }
 
             try
@@ -250,6 +242,24 @@ namespace FilesUpdater
 #endif
 
             string execPath = Path.Combine(UserConfigStruct.InstallPath, UserConfigStruct.ProyectName + ".exe");
+
+            try
+            {
+                int cPid = 0;
+
+                foreach (var proc in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(execPath)))
+                {
+                    if (cPid == 0)
+                    {
+                        cPid = Process.GetCurrentProcess().Id;
+                    }
+
+                    if (proc.Id == cPid) continue;
+
+                    proc.Kill();
+                }
+            }
+            catch { }
 
             if (!File.Exists(execPath))
             {

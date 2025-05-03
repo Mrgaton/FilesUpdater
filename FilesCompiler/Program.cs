@@ -9,11 +9,11 @@ namespace FilesCompiler
         {
             Console.WriteLine("FilesCompiler!!!!");
 
-            //args = ["compile", "..\\..\\..\\..\\FilesUpdater\\updater.config.ini", "C:\\Example\\Input"];
-            args = ["git", "C:\\Example\\Input", "https://example.com/example/repository.git"];
+            args = ["compile", "..\\..\\..\\..\\FilesUpdater\\updater.config.ini", "C:\\Example\\Input", "https://example.com/example/repository.git"];
+            //args = ["git", "C:\\Example\\Input", "https://example.com/example/repository.git"];
 
             Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.Idle;
-
+             
             if (args.Length > 0)
             {
                 Console.WriteLine(@"Usage:
@@ -22,19 +22,23 @@ namespace FilesCompiler
 
                 if (string.Equals(args[0], "compile", StringComparison.InvariantCultureIgnoreCase))
                 {
-                    Console.WriteLine(Path.GetFullPath(args[1]));
+                    string path = Path.GetFullPath(args[1]);
+
+                    Console.WriteLine(path);
 
                     UserConfigStruct.LoadFrom(File.ReadAllText(args[1]));
 
                     Compiler.Compile(args[2] ?? ".");
+
+                    GitConfigure.SetupAndPushNewRepoHistory(Path.Combine(args[2], Utils.OutputFolder), args[3]);
                 }
                 else if (string.Equals(args[0], "git", StringComparison.InvariantCultureIgnoreCase))
                 {
                     string path = Path.GetFullPath(args[1]);
 
-                    Console.WriteLine(path);
+                    GitConfigure.SetupAndPushNewRepoHistory(Path.Combine(path, Utils.OutputFolder), args[2]);
 
-                    GitConfigure.SetupAndPushNewRepoHistory(path, args[2]);
+                    throw new Exception("Not working now");
                 }
                 else
                 {
