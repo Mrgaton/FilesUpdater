@@ -35,26 +35,22 @@ namespace FilesUpdaterLib
 
         public override void Flush() => _baseStream.Flush();
 
-        // Synchronous Read: read from the base stream and XOR the data in place.
         public override int Read(byte[] buffer, int offset, int count)
         {
             int bytesRead = _baseStream.Read(buffer, offset, count);
-            ProcessBuffer(buffer, offset, bytesRead);
+            XorBuffer(buffer, offset, bytesRead);
             return bytesRead;
         }
 
-        // Asynchronous Read: uses the base stream's ReadAsync then applies XOR transformation.
         public override async Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
         {
             int bytesRead = await _baseStream.ReadAsync(buffer, offset, count, cancellationToken).ConfigureAwait(false);
-            ProcessBuffer(buffer, offset, bytesRead);
+            XorBuffer(buffer, offset, bytesRead);
             return bytesRead;
         }
 
-        // Helper method to XOR a block of data.
-        private void ProcessBuffer(byte[] buffer, int offset, int count)
+        private void XorBuffer(byte[] buffer, int offset, int count)
         {
-            // Process each byte, updating _keyIndex in a circular manner.
             for (int i = 0; i < count; i++)
             {
                 for (int k = 0; k < _keys.Length; k++)
@@ -65,17 +61,15 @@ namespace FilesUpdaterLib
             }
         }
 
-        // Synchronous Write: create a transformed copy of the data then write it.
         public override void Write(byte[] buffer, int offset, int count)
         {
-            ProcessBuffer(buffer, offset, count);
+            XorBuffer(buffer, offset, count);
             _baseStream.Write(buffer, 0, count);
         }
 
-        // Asynchronous Write: similar to Write but asynchronously writes the transformed data.
         public override async Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
         {
-            ProcessBuffer(buffer, offset, count);
+            XorBuffer(buffer, offset, count);
             await _baseStream.WriteAsync(buffer, 0, count, cancellationToken).ConfigureAwait(false);
         }
 
@@ -84,9 +78,6 @@ namespace FilesUpdaterLib
 
         public override void SetLength(long value) =>
             _baseStream.SetLength(value);
-
-        // An efficient asynchronous copy method that reads from this stream (applying XOR)
-        // and writes the transformed data to the destination stream.
         public override async Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken)
         {
             if (destination == null)

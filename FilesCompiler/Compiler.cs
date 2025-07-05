@@ -132,20 +132,22 @@ namespace FilesUpdaterLib
         public static void Compile(string? path = null)
         {
             var exe = Directory.GetFiles(path, "*.exe").FirstOrDefault();
-            if (exe == null) return;
 
-            var icons = IconExtractor.ExtractAll(exe, maxSize: 256);
-            if (icons.Count == 0) return;
+            if (exe != null)
+            {
+                var icons = IconExtractor.ExtractAll(exe, maxSize: 256);
+                if (icons.Count != 0)
+                {
+                    var biggest = icons
+                    .OrderByDescending(ic => ic.Width * ic.Height)
+                    .First();
 
-            var biggest = icons
-                .OrderByDescending(ic => ic.Width * ic.Height)
-                .First();
 
-
-            // 4) Save to disk
-            using var fsa = File.OpenWrite("..\\..\\..\\..\\FilesUpdater\\app.ico");
-            biggest.Save(fsa);
-
+                    // 4) Save to disk
+                    using var fsa = File.OpenWrite("..\\..\\..\\..\\FilesUpdater\\app.ico");
+                    biggest.Save(fsa);
+                }
+            }
 
             string tarjetPath = path ?? UserConfigStruct.InstallPath;
             string outputPath = Path.Combine(tarjetPath, Utils.OutputFolder);
@@ -386,7 +388,6 @@ namespace FilesUpdaterLib
 
                      while (!endOfFile)
                      {
-                         // Read a block from the source file.
                          int bytesRead = originalStream.Read(inputBuffer, 0, inputBuffer.Length);
 
                          if (bytesRead == 0)
@@ -394,40 +395,32 @@ namespace FilesUpdaterLib
                              endOfFile = true;
                          }
 
-                         // Create a span for the input data.
                          ReadOnlySpan<byte> inputSpan = inputBuffer.AsSpan(0, bytesRead);
 
-                         // Process the input until it's all consumed.
                          while (true)
                          {
                              Span<byte> outputSpan = outputBuffer.AsSpan();
 
-                             // isFinalBlock is true when we've reached the end of file and there's no more input.
                              bool isFinalBlock = endOfFile && inputSpan.IsEmpty;
 
                              OperationStatus lastResult = encoder.Compress(inputSpan, outputSpan, out int bytesConsumed, out int bytesWritten, isFinalBlock);
 
-                             // Write any produced compressed data.
                              if (bytesWritten > 0)
                              {
                                  compressedStream.Write(outputBuffer, 0, bytesWritten);
                              }
 
-                             // Handle the status.
                              if (lastResult == OperationStatus.Done)
                              {
-                                 // The encoder has finished processing this block.
                                  break;
                              }
                              else if (lastResult == OperationStatus.NeedMoreData)
                              {
-                                 // Consume the bytes that have been processed and break to read more input.
                                  inputSpan = inputSpan.Slice(bytesConsumed);
                                  break;
                              }
                              else if (lastResult == OperationStatus.DestinationTooSmall)
                              {
-                                 // If the output buffer was too small, adjust the input span and continue.
                                  inputSpan = inputSpan.Slice(bytesConsumed);
                                  continue;
                              }
@@ -438,7 +431,6 @@ namespace FilesUpdaterLib
                          }
                      }
 
-                     // Final flush: ensure all internal data is written out.
                      while (true)
                      {
                          Span<byte> outputSpan = outputBuffer.AsSpan();

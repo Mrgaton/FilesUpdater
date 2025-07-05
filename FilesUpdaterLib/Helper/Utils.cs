@@ -79,6 +79,7 @@ namespace FilesUpdaterLib
 
             return files.ToArray();
         }
+
 #if DEBUG
         public static void PrintBarChart(KeyValuePair<string, FileStruct>[] data)
         {
@@ -155,6 +156,8 @@ namespace FilesUpdaterLib
 
         public static ConfigStructure Deserialize(Stream s)
         {
+            //Console.WriteLine(new StreamReader(s).ReadToEnd());
+
             //using (var xs = new XorStream(s, ByteArrayExtensions.DefaultKey))
             using (var bs = new BrotliStream(s, CompressionMode.Decompress, leaveOpen: true))
             using (var br = new BinaryReader(bs, Encoding.UTF8))

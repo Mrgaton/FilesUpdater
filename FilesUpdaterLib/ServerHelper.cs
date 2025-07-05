@@ -27,8 +27,8 @@ namespace FilesUpdaterLib
 
                 if (!valid)
                 {
-                    Console.WriteLine(AnsiColors.BrightRed);
-                    Console.WriteLine("=== Wrong Certificate Information ===");
+                    Console.WriteLine();
+                    Console.WriteLine(AnsiColors.BrightRed + "=== Wrong Certificate Information ===" + AnsiColors.LightRed);
                     Console.WriteLine($"Subject: {certificate.Subject}");
                     Console.WriteLine($"Issuer: {certificate.Issuer}");
                     Console.WriteLine($"Serial Number: {certificate.SerialNumber}");
@@ -185,15 +185,15 @@ namespace FilesUpdaterLib
         }
         private static CompressionAlgorithm GetAlg(long size)
         {
-            if (size < 15 * 1024 * 1024) //LZX for files smaller than 10 mb
+            if (size < 15 * 1024 * 1024) //LZX for files smaller than 15 mb
             {
                 return CompressionAlgorithm.LZX;
             }
-            else if (size < 55 * 1024 * 1024) //XPRESS16K for files smaller than 50 mb
+            else if (size < 75 * 1024 * 1024) //XPRESS16K for files smaller than 75 mb
             {
                 return CompressionAlgorithm.XPRESS16K;
             }
-            else if (size < 125 * 1024 * 1024) //XPRESS8K for files smaller than 100 mb
+            else if (size < 225 * 1024 * 1024) //XPRESS8K for files smaller than 225 mb
             {
                 return CompressionAlgorithm.XPRESS8K;
             }
@@ -243,7 +243,6 @@ namespace FilesUpdaterLib
 
                 if (bytesRead == 0)
                 {
-                    // current stream exhausted; move to the next one
                     _currentStream.Dispose();
                     _currentStream = GetNextStream();
 

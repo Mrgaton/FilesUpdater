@@ -1,5 +1,5 @@
 ﻿
-using FilesUpdater.Properties;
+using Global.Properties;
 using FilesUpdaterLib;
 using IWshRuntimeLibrary;
 using Microsoft.Win32;
@@ -29,20 +29,11 @@ namespace FilesUpdater
         [DllImport("wininet.dll")] private static extern bool InternetGetConnectedState(out int Description, int ReservedValue);
         public static bool CheckNet() => InternetGetConnectedState(out int i, 0);
 
-        private const int STD_OUTPUT_HANDLE = -11;
 
-        private const uint ENABLE_VIRTUAL_TERMINAL_PROCESSING = 4;
-
-        [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr GetStdHandle(int nStdHandle);
-
-        [DllImport("kernel32.dll")] private static extern bool GetConsoleMode(IntPtr hConsoleHandle, out uint lpMode);
-
-        [DllImport("kernel32.dll")] private static extern bool SetConsoleMode(IntPtr hConsoleHandle, uint dwMode);
         [DllImport("kernel32.dll")] private static extern bool AllocConsole();
         [DllImport("kernel32.dll")] private static extern bool FreeConsole();
         public static void Main(string[] args)
         {
-
             /* Stopwatch sw = new Stopwatch();
 
              for (int i = 0; i< 3; i++)
@@ -54,6 +45,7 @@ namespace FilesUpdater
                  Console.WriteLine("Finished result = " + res + " with time of " + sw.ElapsedMilliseconds);
              }
              return;*/
+
 
 #if DEBUG
             if (args.Length > 0)
@@ -102,9 +94,8 @@ namespace FilesUpdater
 
             Console.SetOut(standardOutput);
             Console.SetError(standardOutput);
-            IntPtr handle = GetStdHandle(STD_OUTPUT_HANDLE);
-            GetConsoleMode(handle, out uint mode);
-            SetConsoleMode(handle, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+
+            AnsiHelper.InitConsle();
 
             UserConfigStruct.LoadFrom(Encoding.UTF8.GetString(Resources.updater_config)); // Replace("UserConfig","config")
 
@@ -178,13 +169,25 @@ namespace FilesUpdater
                 RunCommand("winget", $"install --id Microsoft.DotNet.DesktopRuntime.{UserConfigStruct.RuntimeVer.Split('.')[0]} -e --accept-source-agreements", false);
             }
 
+            string updaterFile = Path.Combine(UserConfigStruct.InstallPath, UserConfigStruct.UpdaterFile);
+
+            try
+            {
+                FilesChecker.Check();
+            }
+            catch (Exception ex)
+            {
+                Console.ForegroundColor = ConsoleColor.Red;
+                Console.WriteLine();
+                Console.WriteLine(ex.ToString());
+            }
+
             string shct = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"Microsoft\Windows\Start Menu\Programs", UserConfigStruct.ProyectName + ".lnk");
 
-            if (!File.Exists(shct) || System.IO.File.GetLastWriteTime(shct).TimeOfDay.TotalDays >= 2)
+            if (!File.Exists(shct) || File.GetLastWriteTime(shct).TimeOfDay.TotalDays >= 2)
             {
                 if (Registry.LocalMachine.OpenSubKey(regInstallPath, true) == null)
                 {
-
                     // Relaunch elevated if not already running as admin.
                     if (!new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator))
                     {
@@ -203,7 +206,7 @@ namespace FilesUpdater
                     {
                         key?.SetValue("DisplayName", UserConfigStruct.ProyectName + " Uninstaller", RegistryValueKind.String);
                         key?.SetValue("Publisher", "TnfCorp", RegistryValueKind.String);
-                        key?.SetValue("UninstallString", $"\"{Assembly.GetEntryAssembly().Location}\" uninstall", RegistryValueKind.String);
+                        key?.SetValue("UninstallString", $"\"{updaterFile}\" uninstall", RegistryValueKind.String);
                     }
 
                     WshShell shell = new WshShell();
@@ -211,17 +214,11 @@ namespace FilesUpdater
                     shortcut.TargetPath = Utils.ExecutablePath;
                     shortcut.Save();
                 }
-            }
 
-            try
-            {
-                FilesChecker.Check();
-            }
-            catch (Exception ex)
-            {
-                Console.ForegroundColor = ConsoleColor.Red;
-                Console.WriteLine();
-                Console.WriteLine(ex.ToString());
+                if (Directory.Exists(Path.GetDirectoryName(updaterFile)) && !File.Exists(updaterFile))
+                {
+                    File.Copy(Assembly.GetExecutingAssembly().Location, updaterFile, true);
+                }
             }
 
 #if !DEBUG

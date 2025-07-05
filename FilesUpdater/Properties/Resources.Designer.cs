@@ -8,7 +8,7 @@
 // </auto-generated>
 //------------------------------------------------------------------------------
 
-namespace FilesUpdater.Properties {
+namespace Global.Properties {
     using System;
     
     
