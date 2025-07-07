@@ -1,11 +1,9 @@
 ﻿using System;
-using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography.X509Certificates;
-using System.Text;
 using static AnsiHelper;
 using static FilesUpdaterLib.WinCompresion;
 
@@ -19,7 +17,7 @@ namespace FilesUpdaterLib
             AllowAutoRedirect = true,
             SslProtocols = System.Security.Authentication.SslProtocols.Tls13 | System.Security.Authentication.SslProtocols.Tls12,
             MaxAutomaticRedirections = 3,
-            ServerCertificateCustomValidationCallback = (sender, cert, chain, sslPolicyErrors) => 
+            ServerCertificateCustomValidationCallback = (sender, cert, chain, sslPolicyErrors) =>
             {
                 var certificate = new X509Certificate2(cert);
 
@@ -43,11 +41,11 @@ namespace FilesUpdaterLib
             },
 
             UseProxy = false,
-            
+
         })
         {
             DefaultRequestVersion = HttpVersion.Version30,
-            DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrHigher, 
+            DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrHigher,
             DefaultRequestHeaders = { },
         };
 
@@ -79,7 +77,7 @@ namespace FilesUpdaterLib
             using (HttpRequestMessage req = new HttpRequestMessage(HttpMethod.Get, BaseUrl + relativePath.Replace('\\', '/').Trim('/').ToLower() + '.' + chunk.ToString() + Utils.PackedExtension))
             {
                 HttpResponseMessage res = client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead).Result;
-                
+
                 return res.Content.ReadAsStreamAsync().Result;
             }
         }
@@ -110,7 +108,7 @@ namespace FilesUpdaterLib
                     using (BrotliStream compressionStream = new BrotliStream(GetStream(relativePath, 0), CompressionMode.Decompress, false))
                     {
                         compressionStream.CopyTo(fileStream, BufferSize);
-                        
+
                         SaveStream(fileStream, fs);
                     }
                 }
@@ -126,7 +124,7 @@ namespace FilesUpdaterLib
                     }
 
                     //TODO: Not use temp file and write directly to ouutput
-                    
+
                     /*tempPath = Path.GetTempFileName();
 
                     using (FileStream temporalStream = File.Open(tempPath,FileMode.Open, FileAccess.ReadWrite, FileShare.None))
@@ -176,7 +174,7 @@ namespace FilesUpdaterLib
                 if (!string.IsNullOrEmpty(tempPath) && File.Exists(tempPath))
                 {
                     try
-                    { 
+                    {
                         File.Delete(tempPath);
                     }
                     catch { }

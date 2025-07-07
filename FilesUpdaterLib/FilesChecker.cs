@@ -42,7 +42,7 @@ namespace FilesUpdaterLib
             Console.SetCursorPosition(0, Console.CursorTop);
             ConsoleHelper.WriteLine(AnsiColors.LightGray, '[', AnsiColors.Silver, "Info", AnsiColors.LightGray, ']', AnsiColors.Orange, " Starting checks\t\n");
 
-            
+
 
             bool configExist = File.Exists(LocalConfigPath);
 
@@ -169,7 +169,7 @@ namespace FilesUpdaterLib
             //Console.WriteLine(JsonConvert.SerializeObject(serverConfig));
 #endif
 
-            Parallel.ForEach(serverConfig.Files, new ParallelOptions { MaxDegreeOfParallelism = Math.Min(Environment.ProcessorCount, 16)}, keyPair =>
+            Parallel.ForEach(serverConfig.Files, new ParallelOptions { MaxDegreeOfParallelism = Math.Min(Environment.ProcessorCount, 16) }, keyPair =>
             {
                 string file = keyPair.Key;
 

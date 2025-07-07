@@ -66,7 +66,7 @@ namespace FilesUpdaterLib
                 {
                     int error = Marshal.GetLastWin32Error();
 
-                    Console.Write("Error: " + res+ ' ');
+                    Console.Write("Error: " + res + ' ');
                     throw new System.ComponentModel.Win32Exception(error);
                 }
 

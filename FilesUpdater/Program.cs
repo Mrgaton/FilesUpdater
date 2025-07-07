@@ -1,6 +1,6 @@
 ﻿
-using Global.Properties;
 using FilesUpdaterLib;
+using Global.Properties;
 using IWshRuntimeLibrary;
 using Microsoft.Win32;
 using System.Diagnostics;
@@ -8,7 +8,6 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
-using static AnsiHelper;
 using File = System.IO.File;
 
 namespace FilesUpdater
@@ -222,16 +221,16 @@ namespace FilesUpdater
             }
 
 #if !DEBUG
-            string updaterPath = Path.Combine(UserConfigStruct.InstallPath, UserConfigStruct.UpdaterFile);
+            //MessageBox.Show(Utils.ExecutablePath);
 
-            if (File.Exists(updaterPath) && !File.ReadAllBytes(Utils.ExecutablePath).SequenceEqual(File.ReadAllBytes(updaterPath)))
+            if (File.Exists(updaterFile) && !File.ReadAllBytes(Utils.ExecutablePath).SequenceEqual(File.ReadAllBytes(updaterFile)))
             {
                 ConsoleHelper.WriteLine(AnsiColors.LightGray, '[', AnsiColors.Silver, "Info", AnsiColors.LightGray, ']', AnsiColors.Pink, " Updating updater");
 
                 Process.Start(new ProcessStartInfo()
                 {
                     FileName = "cmd",
-                    Arguments = $"/c taskkill /F /IM \"{Process.GetCurrentProcess().ProcessName}.exe\" & copy /Y \"{updaterPath}\" \"{Utils.CurrentAssembly.Location}\" & cls & \"{Utils.CurrentAssembly.Location}\"",
+                    Arguments = $"/c taskkill /F /IM \"{Process.GetCurrentProcess().ProcessName}.exe\" & copy /Y \"{updaterFile}\" \"{Utils.ExecutablePath}\" & cls & \"{Utils.ExecutablePath}\"",
                     UseShellExecute = false
                 });
                 Environment.Exit(0);
@@ -285,7 +284,7 @@ namespace FilesUpdater
             Process.Start(new ProcessStartInfo()
             {
                 FileName = execPath,
-                Arguments = Utils.CurrentAssembly.Location + " -updater_check",
+                Arguments = Utils.ExecutablePath + " -updater_check",
                 UseShellExecute = false,
             });
 

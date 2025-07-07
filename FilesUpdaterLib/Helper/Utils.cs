@@ -3,10 +3,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
-using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text;
 using static AnsiHelper;
-using static System.Runtime.InteropServices.JavaScript.JSType;
 
 namespace FilesUpdaterLib
 {
@@ -14,8 +13,7 @@ namespace FilesUpdaterLib
     {
         public static readonly int ChunkSize = 99 * 1024 * 1024;
 
-        public static readonly Assembly CurrentAssembly = Assembly.GetEntryAssembly();
-        public static readonly string ExecutablePath = CurrentAssembly.Location;
+        public static readonly string ExecutablePath = GetExecutablePath();
         public static readonly string CurrentFileName = Path.GetFileNameWithoutExtension(ExecutablePath);
         public static readonly string CurrentPath = Path.GetDirectoryName(ExecutablePath);
 
@@ -33,6 +31,19 @@ namespace FilesUpdaterLib
             CurrentFileName+ ".cck",
             CurrentFileName + ".pdb"
         ];
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern uint GetModuleFileNameW(IntPtr hModule, StringBuilder lpFilename, uint nSize);
+
+        public static string GetExecutablePath()
+        {
+            var buffer = new StringBuilder(256);
+            uint size = GetModuleFileNameW(IntPtr.Zero, buffer, (uint)buffer.Capacity);
+            if (size == 0)
+                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+            return buffer.ToString(0, (int)size);
+        }
+
 
         //public static byte[] SerealizeJson(object ob) => Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(ob)).Compress().Transform();
 
@@ -84,7 +95,7 @@ namespace FilesUpdaterLib
         public static void PrintBarChart(KeyValuePair<string, FileStruct>[] data)
         {
             int windowWidth = Console.WindowWidth;
-         
+
             int maxBarWidth = Math.Max(windowWidth - 30, 10);
 
             long maxValue = data.Length > 0 ? data.Max(kvp => kvp.Value.CompressedSize) : 1;
