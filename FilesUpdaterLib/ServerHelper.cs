@@ -44,7 +44,7 @@ namespace FilesUpdaterLib
 
         })
         {
-            DefaultRequestVersion = HttpVersion.Version30,
+            DefaultRequestVersion = HttpVersion.Version20,
             DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrHigher,
             DefaultRequestHeaders = { },
         };
@@ -55,7 +55,7 @@ namespace FilesUpdaterLib
         {
             using (HttpRequestMessage req = new HttpRequestMessage(HttpMethod.Get, BaseUrl + Utils.ConfigFileName))
             {
-                using (HttpResponseMessage res = client.SendAsync(req, HttpCompletionOption.ResponseContentRead).Result)
+                using (HttpResponseMessage res = client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead).Result)
                 {
                     /*byte[] data = res.Content.ReadAsByteArrayAsync().Result;
 

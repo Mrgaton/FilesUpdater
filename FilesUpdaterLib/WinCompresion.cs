@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 
 namespace FilesUpdaterLib
 {
-    internal class WinCompresion
+    internal static class WinCompresion
     {
         [DllImport("WofUtil.dll")]
         private static extern int WofSetFileDataLocation(

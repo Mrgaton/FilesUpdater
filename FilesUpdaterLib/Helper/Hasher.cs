@@ -13,7 +13,7 @@ namespace FilesUpdaterLib
                 return Hash(fs);
             }
         }
-
+        public static uint Hash(byte[] buffer) => Crc32CAlgorithm.Append(0, buffer, 0, buffer.Length);
         public static uint Hash(FileStream fs)
         {
             uint hash = 0;

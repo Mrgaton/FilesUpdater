@@ -8,6 +8,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
+using static AnsiHelper;
 using File = System.IO.File;
 
 namespace FilesUpdater
