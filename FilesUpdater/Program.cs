@@ -8,6 +8,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
+using Windows.ApplicationModel.Contacts;
 using static AnsiHelper;
 using File = System.IO.File;
 
@@ -184,9 +185,12 @@ namespace FilesUpdater
 
             string shct = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"Microsoft\Windows\Start Menu\Programs", UserConfigStruct.ProyectName + ".lnk");
 
-            if (!File.Exists(shct) || File.GetLastWriteTime(shct).TimeOfDay.TotalDays >= 2)
+            if (!File.Exists(shct) || 
+                File.GetLastWriteTime(shct).TimeOfDay.TotalDays >= 2)
             {
-                if (Registry.LocalMachine.OpenSubKey(regInstallPath, true) == null)
+                RegistryKey? installReg = null;
+
+                if ((installReg = Registry.LocalMachine.OpenSubKey(regInstallPath, false)) == null || !((string)installReg.GetValue(updaterFile,"")).Contains(updaterFile, StringComparison.InvariantCultureIgnoreCase))
                 {
                     // Relaunch elevated if not already running as admin.
                     if (!new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator))
@@ -208,17 +212,23 @@ namespace FilesUpdater
                         key?.SetValue("Publisher", "TnfCorp", RegistryValueKind.String);
                         key?.SetValue("UninstallString", $"\"{updaterFile}\" uninstall", RegistryValueKind.String);
                     }
-
-                    WshShell shell = new WshShell();
-                    IWshShortcut shortcut = (IWshShortcut)shell.CreateShortcut(shct);
-                    shortcut.TargetPath = Utils.ExecutablePath;
-                    shortcut.Save();
                 }
 
-                if (Directory.Exists(Path.GetDirectoryName(updaterFile)) && !File.Exists(updaterFile))
-                {
-                    File.Copy(Assembly.GetExecutingAssembly().Location, updaterFile, true);
-                }
+                WshShell shell = new WshShell();
+
+                object obj = shell.CreateShortcut(shct);
+
+                Console.WriteLine(obj.GetType());
+
+                IWshShortcut shortcut = (IWshShortcut)obj;
+                shortcut.TargetPath = Utils.ExecutablePath;
+                shortcut.Save();
+
+            }
+
+            if (!File.Exists(updaterFile))
+            {
+                File.Copy(Assembly.GetExecutingAssembly().Location, updaterFile, true);
             }
 
 #if !DEBUG

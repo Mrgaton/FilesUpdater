@@ -173,11 +173,6 @@ namespace FilesUpdaterLib
             {
                 string file = keyPair.Key;
 
-                if (file.Contains("Rage"))
-                {
-                    Console.WriteLine();
-                }
-
                 string filePath = Path.Combine(UserConfigStruct.InstallPath, file);
 
                 FileInfo info = new FileInfo(filePath);
