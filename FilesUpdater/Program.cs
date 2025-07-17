@@ -183,11 +183,12 @@ namespace FilesUpdater
                 Console.WriteLine(ex.ToString());
             }
 
-            string shct = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"Microsoft\Windows\Start Menu\Programs", UserConfigStruct.ProyectName + ".lnk");
+            string shct = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"Microsoft\Windows\Start Menu\Programs", UserConfigStruct.ProyectName + ".url");
 
             if (!File.Exists(shct) || 
                 File.GetLastWriteTime(shct).TimeOfDay.TotalDays >= 2)
             {
+
                 RegistryKey? installReg = null;
 
                 if ((installReg = Registry.LocalMachine.OpenSubKey(regInstallPath, false)) == null || !((string)installReg.GetValue(updaterFile,"")).Contains(updaterFile, StringComparison.InvariantCultureIgnoreCase))
@@ -214,7 +215,9 @@ namespace FilesUpdater
                     }
                 }
 
-                WshShell shell = new WshShell();
+                CreateUrlShortcutSingleWrite(shct, Utils.ExecutablePath);
+
+                /*WshShell shell = new WshShell();
 
                 object obj = shell.CreateShortcut(shct);
 
@@ -222,7 +225,7 @@ namespace FilesUpdater
 
                 IWshShortcut shortcut = (IWshShortcut)obj;
                 shortcut.TargetPath = Utils.ExecutablePath;
-                shortcut.Save();
+                shortcut.Save();*/
 
             }
 
@@ -320,6 +323,22 @@ namespace FilesUpdater
                 }
             }
         }*/
+        public static void CreateUrlShortcutSingleWrite(string shortcutPath, string targetPath)
+        {
+            shortcutPath = Path.ChangeExtension(shortcutPath, ".url");
+
+            var uri = targetPath.Replace('\\', '/');
+
+            string payload =
+                "[InternetShortcut]\r\n" +
+                "URL=file:///" + uri + "\r\n" +
+                "IconFile=" + uri + "\r\n" +
+                "IconIndex=0\r\n";
+
+            var data = Encoding.UTF8.GetBytes(payload);
+            File.WriteAllBytes(shortcutPath, data);
+        }
+
 
         private static bool IsDotNetRuntimeInstalled(string version)
         {
