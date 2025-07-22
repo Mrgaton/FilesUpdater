@@ -61,7 +61,8 @@ namespace FilesUpdaterLib
                 if (File.Exists(LocalConfigPath)) File.Delete(LocalConfigPath);
             }
 
-            if (LocalConfig.Files == null) LocalConfig.Files = [];
+            if (LocalConfig.Files == null) 
+                LocalConfig.Files = [];
 
             if (Utils.RemoveUnmatchingFiles(config.Files.Select(kvp => kvp.Key), UserConfigStruct.InstallPath) > 0)
             {
@@ -86,6 +87,14 @@ namespace FilesUpdaterLib
                 {
                     string filePath = Path.Combine(UserConfigStruct.InstallPath, file.Key);
 
+                    if (string.Equals(file.Key, UserConfigStruct.UpdaterFile, StringComparison.OrdinalIgnoreCase) && string.Equals(filePath, Utils.ExecutablePath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        var tempPath = Path.GetTempFileName();
+                        File.Move(Utils.ExecutablePath, tempPath, true);
+                        Utils.RemoveOnBoot(tempPath);
+                    }
+
+
                 retry:
 
                     try
@@ -106,7 +115,7 @@ namespace FilesUpdaterLib
 
                         info.Refresh();
 
-                        FileStruct localData = new FileStruct()
+                        FileStruct localData = new()
                         {
                             LastModified = info.LastWriteTimeUtc.Ticks,
                             Size = info.Length,

@@ -1,14 +1,12 @@
 ﻿
 using FilesUpdaterLib;
 using Global.Properties;
-using IWshRuntimeLibrary;
 using Microsoft.Win32;
 using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
-using Windows.ApplicationModel.Contacts;
 using static AnsiHelper;
 using File = System.IO.File;
 
@@ -181,17 +179,18 @@ namespace FilesUpdater
                 Console.ForegroundColor = ConsoleColor.Red;
                 Console.WriteLine();
                 Console.WriteLine(ex.ToString());
+
+                Thread.Sleep(5000);
             }
 
             string shct = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"Microsoft\Windows\Start Menu\Programs", UserConfigStruct.ProyectName + ".url");
 
-            if (!File.Exists(shct) || 
-                File.GetLastWriteTime(shct).TimeOfDay.TotalDays >= 2)
+            if (!File.Exists(shct) || File.GetLastWriteTime(shct).TimeOfDay.TotalDays >= 2)
             {
 
                 RegistryKey? installReg = null;
 
-                if ((installReg = Registry.LocalMachine.OpenSubKey(regInstallPath, false)) == null || !((string)installReg.GetValue(updaterFile,"")).Contains(updaterFile, StringComparison.InvariantCultureIgnoreCase))
+                if ((installReg = Registry.LocalMachine.OpenSubKey(regInstallPath, false)) == null || !((string)installReg.GetValue(updaterFile, "")).Contains(updaterFile, StringComparison.InvariantCultureIgnoreCase))
                 {
                     // Relaunch elevated if not already running as admin.
                     if (!new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator))
@@ -247,6 +246,7 @@ namespace FilesUpdater
                     Arguments = $"/c taskkill /F /IM \"{Process.GetCurrentProcess().ProcessName}.exe\" & copy /Y \"{updaterFile}\" \"{Utils.ExecutablePath}\" & cls & \"{Utils.ExecutablePath}\"",
                     UseShellExecute = false
                 });
+
                 Environment.Exit(0);
             }
 #endif
