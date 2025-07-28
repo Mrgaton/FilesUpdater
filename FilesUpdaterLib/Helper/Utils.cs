@@ -27,8 +27,9 @@ namespace FilesUpdaterLib
 
         public static readonly string[] StaticExcludedFiles = [
             ConfigFileName,
-            //CurrentFileName+ ".exe",
-            CurrentFileName+ ".cck",
+            UserConfigStruct.UpdaterFile,
+            CurrentFileName+ ".exe",
+            //CurrentFileName+ ".cck",
             CurrentFileName + ".pdb"
         ];
 
@@ -155,7 +156,8 @@ namespace FilesUpdaterLib
                 }
             }
 
-            if (filesRemoved > 0) Console.WriteLine();
+            if (filesRemoved > 0) 
+                Console.WriteLine();
 
             return filesRemoved;
         }

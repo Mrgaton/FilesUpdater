@@ -2,6 +2,7 @@
 using FilesUpdaterLib;
 using Global.Properties;
 using Microsoft.Win32;
+using ShellLink;
 using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -183,7 +184,7 @@ namespace FilesUpdater
                 Thread.Sleep(5000);
             }
 
-            string shct = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"Microsoft\Windows\Start Menu\Programs", UserConfigStruct.ProyectName + ".url");
+            string shct = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"Microsoft\Windows\Start Menu\Programs", UserConfigStruct.ProyectName + "Launcher.lnk");
 
             if (!File.Exists(shct) || File.GetLastWriteTime(shct).TimeOfDay.TotalDays >= 2)
             {
@@ -214,7 +215,7 @@ namespace FilesUpdater
                     }
                 }
 
-                CreateUrlShortcutSingleWrite(shct, Utils.ExecutablePath);
+                Shortcut.CreateShortcut(Utils.ExecutablePath).WriteToFile(shct);
 
                 /*WshShell shell = new WshShell();
 
@@ -230,7 +231,7 @@ namespace FilesUpdater
 
             if (!File.Exists(updaterFile))
             {
-                File.Copy(Assembly.GetExecutingAssembly().Location, updaterFile, true);
+                File.Copy(Utils.GetExecutablePath(), updaterFile, true);
             }
 
 #if !DEBUG
@@ -264,7 +265,8 @@ namespace FilesUpdater
                         cPid = Process.GetCurrentProcess().Id;
                     }
 
-                    if (proc.Id == cPid) continue;
+                    if (proc.Id == cPid)
+                        continue;
 
                     proc.Kill();
                 }
@@ -277,7 +279,8 @@ namespace FilesUpdater
 
                 if (matches.Length > 0)
                 {
-                    execPath = matches[0];
+                    execPath = matches.FirstOrDefault(f => UserConfigStruct.ExcludedFiles.All(sf =>
+                     !f.EndsWith(sf, StringComparison.InvariantCultureIgnoreCase)));
 
                     goto start;
                 }
@@ -290,16 +293,14 @@ namespace FilesUpdater
         start:
 
             Console.Clear();
-
             Console.ResetColor();
-
-            Directory.SetCurrentDirectory(Path.GetDirectoryName(execPath));
 
             Process.Start(new ProcessStartInfo()
             {
                 FileName = execPath,
                 Arguments = Utils.ExecutablePath + " -updater_check",
                 UseShellExecute = false,
+                WorkingDirectory = UserConfigStruct.InstallPath
             });
 
             FreeConsole();
@@ -323,22 +324,6 @@ namespace FilesUpdater
                 }
             }
         }*/
-        public static void CreateUrlShortcutSingleWrite(string shortcutPath, string targetPath)
-        {
-            shortcutPath = Path.ChangeExtension(shortcutPath, ".url");
-
-            var uri = targetPath.Replace('\\', '/');
-
-            string payload =
-                "[InternetShortcut]\r\n" +
-                "URL=file:///" + uri + "\r\n" +
-                "IconFile=" + uri + "\r\n" +
-                "IconIndex=0\r\n";
-
-            var data = Encoding.UTF8.GetBytes(payload);
-            File.WriteAllBytes(shortcutPath, data);
-        }
-
 
         private static bool IsDotNetRuntimeInstalled(string version)
         {

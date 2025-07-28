@@ -152,15 +152,17 @@ namespace FilesUpdaterLib
             string tarjetPath = path ?? UserConfigStruct.InstallPath;
             string outputPath = Path.Combine(tarjetPath, Utils.OutputFolder);
 
-            if (!UserConfigStruct.Loaded) Utils.ThrowNullConfig();
+            if (!UserConfigStruct.Loaded) 
+                Utils.ThrowNullConfig();
 
-            if (!Directory.Exists(outputPath)) Directory.CreateDirectory(outputPath);
+            if (!Directory.Exists(outputPath)) 
+                Directory.CreateDirectory(outputPath);
 
             ConfigStructure cs = new ConfigStructure();
 
             Utils.RemoveUnmatchingFiles(Utils.GetDirFiles(tarjetPath), outputPath);
 
-            ConcurrentDictionary<string, FileStruct> filesStruct = new ConcurrentDictionary<string, FileStruct>();
+            ConcurrentDictionary<string, FileStruct> filesStruct = [];
 
             string structurePath = Path.Combine(outputPath, Utils.ConfigFileName);
 
@@ -205,9 +207,9 @@ namespace FilesUpdaterLib
                 {
                     string outputFolder = Path.GetDirectoryName(packedPath);
 
-                    if (!Directory.Exists(outputFolder)) Directory.CreateDirectory(outputFolder);
+                    if (!Directory.Exists(outputFolder)) 
+                        Directory.CreateDirectory(outputFolder);
 
-                    Console.WriteLine("Compressing [" + relativePath + "]");
 
                     BrotliFile(filePath, packedPath);
 
@@ -241,9 +243,10 @@ namespace FilesUpdaterLib
 #endif
             cs.ChunkSize = Utils.ChunkSize;
 
-            cs.Files = (filesStruct);
+            cs.Files = filesStruct;
 
-            if (filesStruct.Any(fs => string.IsNullOrWhiteSpace(fs.Key) || fs.Value == null)) throw new InvalidDataException();
+            if (filesStruct.Any(fs => string.IsNullOrWhiteSpace(fs.Key) || fs.Value == null)) 
+                throw new InvalidDataException();
 
             using (FileStream fs = File.OpenWrite(structurePath))
             {
@@ -273,6 +276,7 @@ namespace FilesUpdaterLib
             foreach (var f in Directory.GetFiles(Path.GetDirectoryName(path), Path.GetFileName(path)))
             {
                 Console.WriteLine("Removing " + f);
+
                 File.Delete(f);
             }
 
@@ -375,11 +379,12 @@ namespace FilesUpdaterLib
              {
                  // Create the BrotliEncoder with maximum quality (11) and maximum window size (24).
 
-                 int quality = SelectQuality(originalStream.Length);
+                 int quality = SelectQuality(originalStream.Length, Path.GetExtension(sourceFile));
 
-                 //Console.WriteLine("Compressing " + sourceFile + " with quality " + quality);
+                Console.WriteLine("Compressing [" + destinationFile + "] L:" + quality);
+                //Console.WriteLine("Compressing " + sourceFile + " with quality " + quality);
 
-                 using (var encoder = new BrotliEncoder(quality, 24))
+                using (var encoder = new BrotliEncoder(quality, 24))
                  {
                      byte[] inputBuffer = new byte[BufferSize];
                      byte[] outputBuffer = new byte[BufferSize];
@@ -453,8 +458,13 @@ namespace FilesUpdaterLib
                  }
              }
         }
-        private static int SelectQuality(long length)
+
+        private static readonly string[] NonCompresableExt = [".zip", ".rar", ".7z", ".gz", ".bz2", ".xz", ".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tar.xz", ".txz", ".zst", ".br", ".jar", ".war", ".ear", ".epub", ".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif", ".heic", ".heif", ".jp2", ".j2k", ".mp4", ".m4v", ".mov", ".avi", ".mkv", ".webm", ".flv", ".mpg", ".mpeg", ".wmv", ".ogv", ".3gp", ".3g2", ".mp3", ".aac", ".m4a", ".ogg", ".oga", ".opus", ".flac", ".wma", ".iso", ".img", ".dmg", ".woff", ".woff2"];
+        private static int SelectQuality(long length, string ext)
         {
+            if (NonCompresableExt.Contains(ext, StringComparer.OrdinalIgnoreCase))
+                return 1;
+
             if (length > 125L << 20) return 4;
             else if (length > 100L << 20) return 5;
             else if (length > 75L << 20) return 7;

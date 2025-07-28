@@ -9,7 +9,7 @@ namespace FilesCompiler
         {
             Console.WriteLine("FilesCompiler!!!!");
 
-            //args = ["compile", "..\\..\\..\\..\\FilesUpdater\\updater.config.ini", "C:\\Example\\Input", "https://example.com/example/repository.git"];
+            args = ["compile", "..\\..\\..\\..\\FilesUpdater\\updater.config.ini", "C:\\Example\\Input", "https://example.com/example/repository.git"];
             //args = ["git", "C:\\Example\\Input", "https://example.com/example/repository.git"];
 
             Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.Idle;
