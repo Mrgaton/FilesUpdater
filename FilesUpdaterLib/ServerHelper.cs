@@ -4,8 +4,10 @@ using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography.X509Certificates;
+using System.Threading;
+using System.Threading.Tasks;
 using static AnsiHelper;
-using static FilesUpdaterLib.WinCompresion;
+using static FilesUpdaterLib.WofCompresion;
 
 namespace FilesUpdaterLib
 {
@@ -44,8 +46,8 @@ namespace FilesUpdaterLib
 
         })
         {
-            DefaultRequestVersion = HttpVersion.Version20,
-            DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrHigher,
+            DefaultRequestVersion = HttpVersion.Version30,
+            DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
             DefaultRequestHeaders = { },
         };
 
@@ -78,23 +80,28 @@ namespace FilesUpdaterLib
             {
                 HttpResponseMessage res = client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead).Result;
 
-                return res.Content.ReadAsStreamAsync().Result;
+                return res.Content.ReadAsStreamAsync(CancellationToken.None).Result;
             }
         }
         private static void SaveStream(FileStream fileStream, FileStruct fs)
         {
-            if (fs.Size > 0) fileStream.SetLength(fs.Size);
+            if (fs.Size > 0)
+                fileStream.SetLength(fs.Size);
+
             fileStream.Flush();
-            WinCompresion.WOFCompressFile(fileStream.SafeFileHandle.DangerousGetHandle(), GetAlg(fileStream.Length));
+
+            WofCompresion.WOFCompressFile(fileStream.SafeFileHandle.DangerousGetHandle(), GetAlg(fileStream.Length));
         }
 
-        private const int BufferSize = 81920 * 3;
+        private const int BufferSize = 81920 * 4;
+        private const int FileBufferSize = 8 * 1024 * 1024;
 
         public static void DownloadFile(string relativePath, string outPath, FileStruct fs, int chunkSize)
         {
             string directory = Path.GetDirectoryName(outPath);
 
-            if (!Directory.Exists(directory)) Directory.CreateDirectory(directory);
+            if (!Directory.Exists(directory))
+                Directory.CreateDirectory(directory);
 
             string tempPath = string.Empty;
 
@@ -104,7 +111,7 @@ namespace FilesUpdaterLib
 
                 if (totalChunks <= 1)
                 {
-                    using (FileStream fileStream = new FileStream(outPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+                    using (FileStream fileStream = new FileStream(outPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, FileBufferSize))
                     using (BrotliStream compressionStream = new BrotliStream(GetStream(relativePath, 0), CompressionMode.Decompress, false))
                     {
                         compressionStream.CopyTo(fileStream, BufferSize);
@@ -114,7 +121,7 @@ namespace FilesUpdaterLib
                 }
                 else
                 {
-                    using (FileStream fileStream = new FileStream(outPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+                    using (FileStream fileStream = new FileStream(outPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, FileBufferSize))
                     using (ConcatenatedStream concatenatedStream = new ConcatenatedStream(relativePath, totalChunks))
                     using (BrotliStream compressionStream = new BrotliStream(concatenatedStream, CompressionMode.Decompress, false))
                     {
@@ -183,27 +190,56 @@ namespace FilesUpdaterLib
         }
         private static CompressionAlgorithm GetAlg(long size)
         {
-            if (size < 15 * 1024 * 1024) //LZX for files smaller than 15 mb
+            return CompressionAlgorithm.NONE;
+
+            if (false && UserConfigStruct.HighCompression)
             {
-                return CompressionAlgorithm.LZX;
-            }
-            else if (size < 75 * 1024 * 1024) //XPRESS16K for files smaller than 75 mb
-            {
-                return CompressionAlgorithm.XPRESS16K;
-            }
-            else if (size < 225 * 1024 * 1024) //XPRESS8K for files smaller than 225 mb
-            {
-                return CompressionAlgorithm.XPRESS8K;
-            }
-            else if (size < 512 * 1024 * 1024)
-            {
-                return CompressionAlgorithm.XPRESS4K; //XPRESS4K for the rest of the files
+                if (size < 30 * 1024 * 1024) //LZX for files smaller than 15 mb
+                {
+                    return CompressionAlgorithm.LZX;
+                }
+                else if (size < 150 * 1024 * 1024) //XPRESS16K for files smaller than 75 mb
+                {
+                    return CompressionAlgorithm.XPRESS16K;
+                }
+                else if (size < 450 * 1024 * 1024) //XPRESS8K for files smaller than 225 mb
+                {
+                    return CompressionAlgorithm.XPRESS8K;
+                }
+                else if (size < 1024 * 1024 * 1024)
+                {
+                    return CompressionAlgorithm.XPRESS4K; //XPRESS4K for the rest of the files
+                }
+                else
+                {
+                    return CompressionAlgorithm.NONE;
+                }
             }
             else
             {
-                return CompressionAlgorithm.NONE;
+                if (size < 15 * 1024 * 1024) //LZX for files smaller than 15 mb
+                {
+                    return CompressionAlgorithm.LZX;
+                }
+                else if (size < 75 * 1024 * 1024) //XPRESS16K for files smaller than 75 mb
+                {
+                    return CompressionAlgorithm.XPRESS16K;
+                }
+                else if (size < 225 * 1024 * 1024) //XPRESS8K for files smaller than 225 mb
+                {
+                    return CompressionAlgorithm.XPRESS8K;
+                }
+                else if (size < 512 * 1024 * 1024)
+                {
+                    return CompressionAlgorithm.XPRESS4K; //XPRESS4K for the rest of the files
+                }
+                else
+                {
+                    return CompressionAlgorithm.NONE;
+                }
             }
         }
+
         public class ConcatenatedStream : Stream
         {
             private readonly string _streamsPath;
@@ -222,34 +258,48 @@ namespace FilesUpdaterLib
                 _currentStream = GetNextStream();
             }
 
+            private Task<Stream> _prefetchTask;
+
             private Stream GetNextStream()
             {
-                if (_currentIndex < _streamCount)
+                if (_prefetchTask != null)
                 {
-                    return GetStream(_streamsPath, _currentIndex++);
+                    var next = _prefetchTask.Result;
+
+                    _prefetchTask = null;
+
+                    return next;
                 }
 
-                return null;
+                return _currentIndex < _streamCount ? GetStream(_streamsPath, _currentIndex++) : null;
+            }
+
+            private void PrefetchNextStream()
+            {
+                if (_prefetchTask == null && _currentIndex < _streamCount)
+                {
+                    _prefetchTask = Task.Run(() => GetStream(_streamsPath, _currentIndex++));
+                }
             }
 
             public override int Read(byte[] buffer, int offset, int count)
             {
-                if (_currentStream == null)
-                    return 0; // end of all streams
+                if (_currentStream == null) return 0;
 
                 int bytesRead = _currentStream.Read(buffer, offset, count);
 
-                if (bytesRead == 0)
+                if (bytesRead > 0)
                 {
-                    _currentStream.Dispose();
-                    _currentStream = GetNextStream();
+                    PrefetchNextStream(); // Start prefetching while still consuming
 
-                    return Read(buffer, offset, count);
+                    return bytesRead;
                 }
 
-                return bytesRead;
-            }
+                _currentStream.Dispose();
+                _currentStream = GetNextStream();
 
+                return Read(buffer, offset, count); // Recursive read continues seamlessly
+            }
             // Other required members throw or return defaults, since this stream is read-only and non-seekable.
             public override bool CanRead => true;
             public override bool CanSeek => false;

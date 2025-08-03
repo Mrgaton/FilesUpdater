@@ -22,6 +22,7 @@ namespace FilesUpdaterLib
         public static string[] ExcludedExtensions { get; set; } = [];
         public static string[] ExcludedFiles { get; set; } = [];
         public static string[] ExcludedDirectories { get; set; } = [];
+        public static bool HighCompression { get; set; } = true;
 
         //public IDictionary<string, string> Env { get; set; } = new
         //<string, string>() { { "example", "1234" } };
@@ -48,6 +49,8 @@ namespace FilesUpdaterLib
                 ExcludedExtensions = ParseArray(reader.GetValue("ExcludedExtensions").ToLower());
                 ExcludedFiles = CleanPaths(ParseArray(reader.GetValue("ExcludedFiles").ToLower()).Union(Utils.StaticExcludedFiles));
                 ExcludedDirectories = CleanPaths(ParseArray(reader.GetValue("ExcludedDirectories").ToLower()).Union(Utils.StaticExcludedDirectories));
+
+                HighCompression = bool.Parse(reader.GetValue("HighCompression"));
 
                 //config.ExcludedExtensions=ParseArray(ReadIni("ExcludedExtensions", file));
 

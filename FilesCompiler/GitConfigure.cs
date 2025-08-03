@@ -32,10 +32,12 @@ namespace FilesCompiler
                 string output = process.StandardOutput.ReadToEnd();
                 string error = process.StandardError.ReadToEnd();
                 process.WaitForExit();
+
                 if (process.ExitCode != 0)
                 {
                     throw new Exception($"Git command failed: {command}\nError: {error}");
                 }
+
                 return output;
             }
         }
@@ -206,7 +208,7 @@ namespace FilesCompiler
             // --- 6. Finalize Branch and Force Push ---
             Console.WriteLine($"Renaming temporary branch '{TempBranchName}' to final branch '{finalBranchName}'...");
             // Rename the local temporary branch to the final desired name
-            RunGitCommand($"branch -M {TempBranchName} {finalBranchName}", repoDirectory);
+            RunGitCommand($"branch -M {finalBranchName}", repoDirectory);
             Console.WriteLine($"Local branch renamed to '{finalBranchName}'.");
 
             Console.WriteLine($"Force pushing final branch '{finalBranchName}' to remote 'origin'...");
@@ -216,8 +218,8 @@ namespace FilesCompiler
             RunGitCommand($"push -u origin {finalBranchName} --force", repoDirectory);
             Console.WriteLine($"Successfully force-pushed '{finalBranchName}' to remote.");
 
-            RunGitCommand($"push origin --delete {TempBranchName}", repoDirectory);
-            Console.WriteLine($"Successfully removed '{TempBranchName}' to remote. Repository setup complete.");
+            //RunGitCommand($"push origin --delete {TempBranchName}", repoDirectory);
+            //Console.WriteLine($"Successfully removed '{TempBranchName}' to remote. Repository setup complete.");
 
         }
     }

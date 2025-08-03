@@ -32,6 +32,8 @@ namespace FilesUpdater
 
         [DllImport("kernel32.dll")] private static extern bool AllocConsole();
         [DllImport("kernel32.dll")] private static extern bool FreeConsole();
+
+
         public static void Main(string[] args)
         {
             /* Stopwatch sw = new Stopwatch();
@@ -48,7 +50,7 @@ namespace FilesUpdater
 
 
 #if DEBUG
-            if (args.Length > 0)
+            /*if (args.Length > 0)
             {
                 switch (args[0])
                 {
@@ -62,7 +64,7 @@ namespace FilesUpdater
                         File.WriteAllBytes("..\\..\\Resources\\config", data);
                         return;
                 }
-            }
+            }*/
 #endif
 
         checkNet:
@@ -99,7 +101,7 @@ namespace FilesUpdater
 
             UserConfigStruct.LoadFrom(Encoding.UTF8.GetString(Resources.updater_config)); // Replace("UserConfig","config")
 
-            var regInstallPath = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\" + UserConfigStruct.ProyectName;
+            bool hasUpdaterFile = !string.IsNullOrEmpty(UserConfigStruct.UpdaterFile);
 
             //CheckAndDownloadLibs();
 
@@ -130,10 +132,10 @@ namespace FilesUpdater
                         {
                             if (result == DialogResult.OK)
                             {
-                                Directory.Delete(UserConfigStruct.InstallPath, true);
+                                RemoveRecursive(UserConfigStruct.InstallPath);
                             }
 
-                            MessageBox.Show("All files removed successfully", UserConfigStruct.ProyectName, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                            MessageBox.Show("All files removed successfully, remaning files will be deleted at neext reboot.", UserConfigStruct.ProyectName, MessageBoxButtons.OK, MessageBoxIcon.Information);
                         }
                         catch (Exception ex)
                         {
@@ -144,6 +146,7 @@ namespace FilesUpdater
                                 goto retry;
                             }
                         }
+
                         return;
                 }
             }
@@ -169,8 +172,6 @@ namespace FilesUpdater
                 RunCommand("winget", $"install --id Microsoft.DotNet.DesktopRuntime.{UserConfigStruct.RuntimeVer.Split('.')[0]} -e --accept-source-agreements", false);
             }
 
-            string updaterFile = Path.Combine(UserConfigStruct.InstallPath, UserConfigStruct.UpdaterFile);
-
             try
             {
                 FilesChecker.Check();
@@ -184,36 +185,42 @@ namespace FilesUpdater
                 Thread.Sleep(5000);
             }
 
+            string updaterFile = Path.Combine(UserConfigStruct.InstallPath, UserConfigStruct.UpdaterFile);
             string shct = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"Microsoft\Windows\Start Menu\Programs", UserConfigStruct.ProyectName + "Launcher.lnk");
 
             if (!File.Exists(shct) || File.GetLastWriteTime(shct).TimeOfDay.TotalDays >= 2)
             {
-
-                RegistryKey? installReg = null;
-
-                if ((installReg = Registry.LocalMachine.OpenSubKey(regInstallPath, false)) == null || !((string)installReg.GetValue(updaterFile, "")).Contains(updaterFile, StringComparison.InvariantCultureIgnoreCase))
+                if (hasUpdaterFile)
                 {
-                    // Relaunch elevated if not already running as admin.
-                    if (!new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator))
-                    {
-                        Process.Start(new ProcessStartInfo
-                        {
-                            FileName = Process.GetCurrentProcess().MainModule.FileName,
-                            Arguments = string.Join(" ", Environment.GetCommandLineArgs()),
-                            UseShellExecute = true,
-                            Verb = "runas"
-                        });
-                        Environment.Exit(0);
-                    }
+                    string regInstallPath = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\" + UserConfigStruct.ProyectName;
 
-                    // Create and set registry key values.
-                    using (var key = Registry.LocalMachine.CreateSubKey(regInstallPath))
+                    RegistryKey? installReg = null;
+
+                    if ((installReg = Registry.LocalMachine.OpenSubKey(regInstallPath, false)) == null || !((string)installReg.GetValue(updaterFile, "")).Contains(updaterFile, StringComparison.InvariantCultureIgnoreCase))
                     {
-                        key?.SetValue("DisplayName", UserConfigStruct.ProyectName + " Uninstaller", RegistryValueKind.String);
-                        key?.SetValue("Publisher", "TnfCorp", RegistryValueKind.String);
-                        key?.SetValue("UninstallString", $"\"{updaterFile}\" uninstall", RegistryValueKind.String);
+                        // Relaunch elevated if not already running as admin.
+                        if (!new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator))
+                        {
+                            Process.Start(new ProcessStartInfo
+                            {
+                                FileName = Process.GetCurrentProcess().MainModule.FileName,
+                                Arguments = string.Join(" ", Environment.GetCommandLineArgs()),
+                                UseShellExecute = true,
+                                Verb = "runas"
+                            });
+                            Environment.Exit(0);
+                        }
+
+                        // Create and set registry key values.
+                        using (var key = Registry.LocalMachine.CreateSubKey(regInstallPath))
+                        {
+                            key?.SetValue("DisplayName", UserConfigStruct.ProyectName + " Uninstaller", RegistryValueKind.String);
+                            key?.SetValue("Publisher", "TnfCorp", RegistryValueKind.String);
+                            key?.SetValue("UninstallString", $"\"{updaterFile}\" uninstall", RegistryValueKind.String);
+                        }
                     }
                 }
+                
 
                 Shortcut.CreateShortcut(Utils.ExecutablePath).WriteToFile(shct);
 
@@ -229,28 +236,32 @@ namespace FilesUpdater
 
             }
 
-            if (!File.Exists(updaterFile))
+            if (hasUpdaterFile)
             {
-                File.Copy(Utils.GetExecutablePath(), updaterFile, true);
-            }
+                if (!File.Exists(updaterFile))
+                {
+                    File.Copy(Utils.GetExecutablePath(), updaterFile, true);
+                }
 
 #if !DEBUG
-            //MessageBox.Show(Utils.ExecutablePath);
+                //MessageBox.Show(Utils.ExecutablePath);
 
-            if (File.Exists(updaterFile) && !File.ReadAllBytes(Utils.ExecutablePath).SequenceEqual(File.ReadAllBytes(updaterFile)))
-            {
-                ConsoleHelper.WriteLine(AnsiColors.LightGray, '[', AnsiColors.Silver, "Info", AnsiColors.LightGray, ']', AnsiColors.Pink, " Updating updater");
-
-                Process.Start(new ProcessStartInfo()
+                if (File.Exists(updaterFile) && !File.ReadAllBytes(Utils.ExecutablePath).SequenceEqual(File.ReadAllBytes(updaterFile)))
                 {
-                    FileName = "cmd",
-                    Arguments = $"/c taskkill /F /IM \"{Process.GetCurrentProcess().ProcessName}.exe\" & copy /Y \"{updaterFile}\" \"{Utils.ExecutablePath}\" & cls & \"{Utils.ExecutablePath}\"",
-                    UseShellExecute = false
-                });
+                    ConsoleHelper.WriteLine(AnsiColors.LightGray, '[', AnsiColors.Silver, "Info", AnsiColors.LightGray, ']', AnsiColors.Pink, " Updating updater");
 
-                Environment.Exit(0);
-            }
+                    Process.Start(new ProcessStartInfo()
+                    {
+                        FileName = "cmd",
+                        Arguments = $"/c taskkill /F /IM \"{Process.GetCurrentProcess().ProcessName}.exe\" & copy /Y \"{updaterFile}\" \"{Utils.ExecutablePath}\" & cls & \"{Utils.ExecutablePath}\"",
+                        UseShellExecute = false
+                    });
+
+                    Environment.Exit(0);
+                }
 #endif
+            }
+
 
             string execPath = Path.Combine(UserConfigStruct.InstallPath, UserConfigStruct.ProyectName + ".exe");
 
@@ -261,9 +272,8 @@ namespace FilesUpdater
                 foreach (var proc in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(execPath)))
                 {
                     if (cPid == 0)
-                    {
                         cPid = Process.GetCurrentProcess().Id;
-                    }
+                    
 
                     if (proc.Id == cPid)
                         continue;
@@ -298,7 +308,7 @@ namespace FilesUpdater
             Process.Start(new ProcessStartInfo()
             {
                 FileName = execPath,
-                Arguments = Utils.ExecutablePath + " -updater_check",
+                Arguments = hasUpdaterFile ? Utils.ExecutablePath + " -updater_check" : null,
                 UseShellExecute = false,
                 WorkingDirectory = UserConfigStruct.InstallPath
             });
@@ -360,5 +370,37 @@ namespace FilesUpdater
                 return null;
             }
         }
+
+         private static void RemoveRecursive(string path)
+        {
+            foreach (var dir in Directory.GetDirectories(path))
+                RemoveRecursive(dir);
+
+            bool error = false;
+
+            foreach(var file in Directory.GetFiles(path))
+            {
+                try
+                {
+                    File.Delete(file);
+                }
+                catch
+                {
+                    Utils.RemoveOnBoot(file);
+
+                    error = true;
+                }
+            }
+
+            if (!error)
+            {
+                Directory.Delete(path, true);
+            }
+            else
+            {
+                Utils.RemoveOnBoot(path);
+            }
+        }
+
     }
 }

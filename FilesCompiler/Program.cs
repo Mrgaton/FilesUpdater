@@ -7,10 +7,17 @@ namespace FilesCompiler
     {
         static void Main(string[] args)
         {
+            //Compiler.BrotliFile("C:\\Example\\sample.ucas", "C:\\Example\\sample.br");
+
+
+            //return;
+
             Console.WriteLine("FilesCompiler!!!!");
 
+#if DEBUG
             args = ["compile", "..\\..\\..\\..\\FilesUpdater\\updater.config.ini", "C:\\Example\\Input", "https://example.com/example/repository.git"];
             //args = ["git", "C:\\Example\\Input", "https://example.com/example/repository.git"];
+#endif
 
             Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.Idle;
              

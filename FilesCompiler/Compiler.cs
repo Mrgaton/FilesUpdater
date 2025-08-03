@@ -177,7 +177,7 @@ namespace FilesUpdaterLib
             }
 
 #if Parallel
-            Parallel.ForEach(Utils.GetDirFiles(tarjetPath), new ParallelOptions() { MaxDegreeOfParallelism = Environment.ProcessorCount }, relativePath =>
+            Parallel.ForEach(Utils.GetDirFiles(tarjetPath), new ParallelOptions() { MaxDegreeOfParallelism = Environment.ProcessorCount * 2 }, relativePath =>
             {
 #else
             foreach (string relativePath in Utils.GetDirFiles(tarjetPath))
@@ -329,7 +329,6 @@ namespace FilesUpdaterLib
                 }
             }
         }*/
-        private const int BufferSize = 81920 * 4;
 
         /*public static void BrotliFile(string sourceFile, string destinationFile)
         {
@@ -339,7 +338,7 @@ namespace FilesUpdaterLib
             var startInfo = new ProcessStartInfo
             {
                 FileName = "brotli.exe",
-                Arguments = $"-Z --large_window=28 -o \"{destinationFile}\" \"{sourceFile}\"",
+                Arguments = $"-Z --large_window=28 -n -o \"{destinationFile}\" \"{sourceFile}\"",
                 CreateNoWindow = true,
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
@@ -356,7 +355,6 @@ namespace FilesUpdaterLib
 
                     string error = process.StandardError.ReadToEnd();
 
-                    // Wait for the process to exit.
                      process.WaitForExit();
 
                     if (process.ExitCode != 0)
@@ -372,94 +370,96 @@ namespace FilesUpdaterLib
             }
         }*/
 
-         public static void BrotliFile(string sourceFile, string destinationFile)
-         {
-             using (FileStream originalStream = new FileStream(sourceFile, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: BufferSize))
-             using (FileStream compressedStream = new FileStream(destinationFile, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None, bufferSize: BufferSize))
-             {
-                 // Create the BrotliEncoder with maximum quality (11) and maximum window size (24).
+        private const int BufferSize = 81920 * 8;
 
-                 int quality = SelectQuality(originalStream.Length, Path.GetExtension(sourceFile));
+        public static void BrotliFile(string sourceFile, string destinationFile)
+        {
+            using (FileStream originalStream = new FileStream(sourceFile, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: BufferSize))
+            using (FileStream compressedStream = new FileStream(destinationFile, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None, bufferSize: BufferSize))
+            {
+                // Create the BrotliEncoder with maximum quality (11) and maximum window size (24).
 
-                Console.WriteLine("Compressing [" + destinationFile + "] L:" + quality);
-                //Console.WriteLine("Compressing " + sourceFile + " with quality " + quality);
+                int quality = SelectQuality(originalStream.Length, Path.GetExtension(sourceFile));
 
-                using (var encoder = new BrotliEncoder(quality, 24))
-                 {
-                     byte[] inputBuffer = new byte[BufferSize];
-                     byte[] outputBuffer = new byte[BufferSize];
+               Console.WriteLine("Compressing [" + destinationFile + "] L:" + quality);
+               //Console.WriteLine("Compressing " + sourceFile + " with quality " + quality);
 
-                     bool endOfFile = false;
+               using (var encoder = new BrotliEncoder(quality, 24))
+                {
+                    byte[] inputBuffer = new byte[BufferSize];
+                    byte[] outputBuffer = new byte[BufferSize];
 
-                     while (!endOfFile)
-                     {
-                         int bytesRead = originalStream.Read(inputBuffer, 0, inputBuffer.Length);
+                    bool endOfFile = false;
 
-                         if (bytesRead == 0)
-                         {
-                             endOfFile = true;
-                         }
+                    while (!endOfFile)
+                    {
+                        int bytesRead = originalStream.Read(inputBuffer, 0, inputBuffer.Length);
 
-                         ReadOnlySpan<byte> inputSpan = inputBuffer.AsSpan(0, bytesRead);
+                        if (bytesRead == 0)
+                        {
+                            endOfFile = true;
+                        }
 
-                         while (true)
-                         {
-                             Span<byte> outputSpan = outputBuffer.AsSpan();
+                        ReadOnlySpan<byte> inputSpan = inputBuffer.AsSpan(0, bytesRead);
 
-                             bool isFinalBlock = endOfFile && inputSpan.IsEmpty;
+                        while (true)
+                        {
+                            Span<byte> outputSpan = outputBuffer.AsSpan();
 
-                             OperationStatus lastResult = encoder.Compress(inputSpan, outputSpan, out int bytesConsumed, out int bytesWritten, isFinalBlock);
+                            bool isFinalBlock = endOfFile && inputSpan.IsEmpty;
 
-                             if (bytesWritten > 0)
-                             {
-                                 compressedStream.Write(outputBuffer, 0, bytesWritten);
-                             }
+                            OperationStatus lastResult = encoder.Compress(inputSpan, outputSpan, out int bytesConsumed, out int bytesWritten, isFinalBlock);
 
-                             if (lastResult == OperationStatus.Done)
-                             {
-                                 break;
-                             }
-                             else if (lastResult == OperationStatus.NeedMoreData)
-                             {
-                                 inputSpan = inputSpan.Slice(bytesConsumed);
-                                 break;
-                             }
-                             else if (lastResult == OperationStatus.DestinationTooSmall)
-                             {
-                                 inputSpan = inputSpan.Slice(bytesConsumed);
-                                 continue;
-                             }
-                             else
-                             {
-                                 throw new InvalidOperationException($"Brotli compression failed with status: {lastResult}");
-                             }
-                         }
-                     }
+                            if (bytesWritten > 0)
+                            {
+                                compressedStream.Write(outputBuffer, 0, bytesWritten);
+                            }
 
-                     while (true)
-                     {
-                         Span<byte> outputSpan = outputBuffer.AsSpan();
+                            if (lastResult == OperationStatus.Done)
+                            {
+                                break;
+                            }
+                            else if (lastResult == OperationStatus.NeedMoreData)
+                            {
+                                inputSpan = inputSpan.Slice(bytesConsumed);
+                                break;
+                            }
+                            else if (lastResult == OperationStatus.DestinationTooSmall)
+                            {
+                                inputSpan = inputSpan.Slice(bytesConsumed);
+                                continue;
+                            }
+                            else
+                            {
+                                throw new InvalidOperationException($"Brotli compression failed with status: {lastResult}");
+                            }
+                        }
+                    }
 
-                         OperationStatus flushStatus = encoder.Flush(outputSpan, out int bytesWritten);
+                    while (true)
+                    {
+                        Span<byte> outputSpan = outputBuffer.AsSpan();
 
-                         if (bytesWritten > 0)
-                         {
-                             compressedStream.Write(outputBuffer, 0, bytesWritten);
-                         }
-                         if (flushStatus == OperationStatus.Done)
-                         {
-                             break;
-                         }
-                         else if (flushStatus != OperationStatus.DestinationTooSmall)
-                         {
-                             throw new InvalidOperationException($"Brotli flush failed with status: {flushStatus}");
-                         }
-                     }
-                 }
-             }
-        }
+                        OperationStatus flushStatus = encoder.Flush(outputSpan, out int bytesWritten);
 
-        private static readonly string[] NonCompresableExt = [".zip", ".rar", ".7z", ".gz", ".bz2", ".xz", ".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tar.xz", ".txz", ".zst", ".br", ".jar", ".war", ".ear", ".epub", ".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif", ".heic", ".heif", ".jp2", ".j2k", ".mp4", ".m4v", ".mov", ".avi", ".mkv", ".webm", ".flv", ".mpg", ".mpeg", ".wmv", ".ogv", ".3gp", ".3g2", ".mp3", ".aac", ".m4a", ".ogg", ".oga", ".opus", ".flac", ".wma", ".iso", ".img", ".dmg", ".woff", ".woff2"];
+                        if (bytesWritten > 0)
+                        {
+                            compressedStream.Write(outputBuffer, 0, bytesWritten);
+                        }
+                        if (flushStatus == OperationStatus.Done)
+                        {
+                            break;
+                        }
+                        else if (flushStatus != OperationStatus.DestinationTooSmall)
+                        {
+                            throw new InvalidOperationException($"Brotli flush failed with status: {flushStatus}");
+                        }
+                    }
+                }
+            }
+       }
+
+        private static readonly string[] NonCompresableExt = [".zip", ".rar", ".7z", ".gz", ".bz2", ".xz", ".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tar.xz", ".txz", ".zst", ".br", ".jar", ".war", ".ear", ".epub", ".jpg", ".jpeg", ".webp", ".avif", ".heic", ".heif", ".jp2", ".j2k", ".mp4", ".m4v", ".mov", ".avi", ".mkv", ".webm", ".flv", ".mpg", ".mpeg", ".wmv", ".ogv", ".3gp", ".3g2", ".mp3", ".aac", ".m4a", ".ogg", ".oga", ".opus", ".flac", ".wma"];
         private static int SelectQuality(long length, string ext)
         {
             if (NonCompresableExt.Contains(ext, StringComparer.OrdinalIgnoreCase))

@@ -5,7 +5,8 @@ using System.Threading;
 using System.Threading.Tasks;
 
 namespace FilesUpdaterLib
-{
+{ 
+    /*
     internal class XorStream : Stream
     {
         private readonly Stream _baseStream;
@@ -94,5 +95,5 @@ namespace FilesUpdaterLib
                                  .ConfigureAwait(false);
             }
         }
-    }
+    }*/
 }

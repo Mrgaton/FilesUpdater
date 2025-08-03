@@ -4,14 +4,13 @@ using System.Runtime.InteropServices;
 
 namespace FilesUpdaterLib
 {
-    internal static class WinCompresion
+    internal static class WofCompresion
     {
         [DllImport("WofUtil.dll")]
         private static extern int WofSetFileDataLocation(
             IntPtr FileHandle,
             uint Provider,
-            IntPtr External
-            ,
+            IntPtr External,
             uint Length
         );
 
@@ -24,7 +23,7 @@ namespace FilesUpdaterLib
             LZX = 3,
         }
 
-        public struct WOF_FILE_COMPRESSION_INFO_V1
+        public struct WofFileCompressionInfoV1
         {
             public CompressionAlgorithm Algorithm;
             public uint Flags;
@@ -34,7 +33,8 @@ namespace FilesUpdaterLib
 
         public static int WOFCompressFile(string path, CompressionAlgorithm alg = CompressionAlgorithm.LZX)
         {
-            if (alg == CompressionAlgorithm.NONE) return 0;
+            if (alg == CompressionAlgorithm.NONE) 
+                return 0;
 
             using (FileStream fs = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
             {
@@ -46,9 +46,10 @@ namespace FilesUpdaterLib
 
         public static int WOFCompressFile(IntPtr hFile, CompressionAlgorithm alg)
         {
-            if (alg == CompressionAlgorithm.NONE) return 0;
+            if (alg == CompressionAlgorithm.NONE)
+                return 0;
 
-            WOF_FILE_COMPRESSION_INFO_V1 externalFileInfo = new WOF_FILE_COMPRESSION_INFO_V1
+            WofFileCompressionInfoV1 externalFileInfo = new WofFileCompressionInfoV1
             {
                 Algorithm = alg,
                 Flags = 0
@@ -66,7 +67,8 @@ namespace FilesUpdaterLib
                 {
                     int error = Marshal.GetLastWin32Error();
 
-                    Console.Write("Error: " + res + ' ');
+                    Console.Write("Error: " + res);
+
                     throw new System.ComponentModel.Win32Exception(error);
                 }
 
@@ -74,7 +76,9 @@ namespace FilesUpdaterLib
             }
             catch (Exception ex)
             {
+                Console.ForegroundColor = ConsoleColor.Red;
                 Console.WriteLine(ex.ToString());
+
                 return -1;
             }
             finally

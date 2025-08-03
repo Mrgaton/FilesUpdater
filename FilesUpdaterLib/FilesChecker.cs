@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -35,12 +36,13 @@ namespace FilesUpdaterLib
             //string updaterPath = Path.Combine(UserConfigStruct.InstallPath, UserConfigStruct.UpdaterFile);
 
             //ConfigStructure config = JsonConvert.DeserializeObject<ConfigStructure>(File.ReadAllText(Path.Combine(UserConfig.InstallPath, Helper.OutputFolder, Helper.ConfigFileName)));
-            ConsoleHelper.WriteLine(AnsiColors.LightGray, '[', AnsiColors.Silver, "Info", AnsiColors.LightGray, ']', AnsiColors.Cyan, " Fetching");
+            ConsoleHelper.WriteLine(AnsiColors.LightGray + '[' + AnsiColors.Silver + "Info" + AnsiColors.LightGray + ']' + AnsiColors.Cyan + " Fetching");
+
 
             ConfigStructure config = ServerHelper.FetchConfig();
 
             Console.SetCursorPosition(0, Console.CursorTop);
-            ConsoleHelper.WriteLine(AnsiColors.LightGray, '[', AnsiColors.Silver, "Info", AnsiColors.LightGray, ']', AnsiColors.Orange, " Starting checks\t\n");
+            ConsoleHelper.WriteLine(AnsiColors.LightGray+ '['+ AnsiColors.Silver+ "Info"+ AnsiColors.LightGray+ ']'+ AnsiColors.Orange+ " Starting checks\t\n");
 
 
 
@@ -58,7 +60,8 @@ namespace FilesUpdaterLib
             }
             catch
             {
-                if (File.Exists(LocalConfigPath)) File.Delete(LocalConfigPath);
+                if (configExist) 
+                    File.Delete(LocalConfigPath);
             }
 
             if (LocalConfig.Files == null) 
@@ -69,6 +72,9 @@ namespace FilesUpdaterLib
                 Utils.GetDirFiles();
             }
 
+
+         
+
             var filesToFix = GetFilesToFix(config);
 
             int fileCount = filesToFix.Length;
@@ -76,40 +82,41 @@ namespace FilesUpdaterLib
 #if DEBUG
             int threads = 1;
 #else
-            int threads = Math.Min(Environment.ProcessorCount * 2, 32 * 2);
+            int threads = Math.Min(Environment.ProcessorCount * 2, (32 * 2) + 4);
 #endif
 
             if (fileCount > 0)
             {
                 int index = 0;
 
-                Parallel.ForEach(Utils.InterleaveDictionary(filesToFix, Math.Max(filesToFix.Length / Environment.ProcessorCount, 4)), new ParallelOptions { MaxDegreeOfParallelism = threads }, file =>
+                var ftf = filesToFix.OrderByDescending(f => f.Value.Size).ToArray(); 
+
+                //Parallel.ForEach(Utils.InterleaveDictionary(filesToFix, Math.Max(filesToFix.Length / Environment.ProcessorCount, 4)), new ParallelOptions { MaxDegreeOfParallelism = threads }, file =>
+                Parallel.ForEach(ftf, new ParallelOptions { MaxDegreeOfParallelism = threads }, file =>
                 {
                     string filePath = Path.Combine(UserConfigStruct.InstallPath, file.Key);
 
                     if (string.Equals(file.Key, UserConfigStruct.UpdaterFile, StringComparison.OrdinalIgnoreCase) && string.Equals(filePath, Utils.ExecutablePath, StringComparison.OrdinalIgnoreCase))
                     {
-                        var tempPath = Path.GetTempFileName();
+                        string tempPath = Path.GetTempFileName();
                         File.Move(Utils.ExecutablePath, tempPath, true);
                         Utils.RemoveOnBoot(tempPath);
                     }
-
 
                 retry:
 
                     try
                     {
                         FileStruct remoteFile = config.Files[file.Key];
-
                         FileInfo info = new FileInfo(filePath);
 
                         index++;
 
-                        ConsoleHelper.WriteLine(AnsiColors.Yellow, "Fixing ",
-                            AnsiColors.LightGray, '[',
-                            AnsiColors.BrightGreen, Math.Round((index / (double)fileCount) * 100, 1).ToString("0.0"), '%',
-                            AnsiColors.LightGray, "] ",
-                            AnsiColors.Silver, file.Key);
+                        ConsoleHelper.WriteLine(AnsiColors.Yellow+ "Fixing "+
+                            AnsiColors.LightGray+ '['+
+                            AnsiColors.BrightGreen+ Math.Round((index / (double)fileCount) * 100, 1).ToString("0.0")+ '%'+
+                            AnsiColors.LightGray+ "] "+
+                            AnsiColors.Silver+ file.Key);
 
                         ServerHelper.DownloadFile(file.Key, filePath, file.Value, config.ChunkSize);
 
@@ -168,6 +175,89 @@ namespace FilesUpdaterLib
             }
         }
 
+        /*public static KeyValuePair<string, FileStruct>[] GetFilesToFix(ConfigStructure serverConfig)
+        {
+            // Copy to array so we only enumerate once
+            var allFiles = serverConfig.Files.ToArray();
+
+            bool anyChecked = false;
+
+            // Process in parallel via PLINQ
+            var toFix = allFiles
+                .AsParallel()
+                .WithDegreeOfParallelism(Math.Min(Environment.ProcessorCount, 16))
+                .SelectMany(kvp =>
+                {
+                    var list = new List<KeyValuePair<string, FileStruct>>();
+
+                    string fileKey = kvp.Key;
+                    string fullPath = Path.Combine(UserConfigStruct.InstallPath, fileKey);
+
+                    var info = new FileInfo(fullPath);
+
+                    serverConfig.Files.TryGetValue(fileKey, out var remoteData);
+                    LocalConfig.Files.TryGetValue(fileKey, out var localData);
+                    localData ??= new FileStruct();
+
+                    bool needsHashCheck =
+                        !info.Exists ||
+                        remoteData.Hash != localData.Hash ||
+                        info.Length != remoteData.Size ||
+                        info.LastWriteTimeUtc.Ticks != localData.LastModified;
+
+                    if (needsHashCheck)
+                    {
+                        anyChecked = true;
+
+                        ConsoleHelper.WriteLine(AnsiColors.LightBlue, "Checking ", AnsiColors.LightGray, fileKey);
+
+                        if (info.Exists)
+                        {
+                            uint hash = Hasher.Hash(fullPath);
+
+                            if (hash == remoteData.Hash)
+                            {
+                                // If size mismatch, truncate or pad locally
+                                if (info.Length != remoteData.Size)
+                                {
+                                    if (info.Length > remoteData.Size)
+                                        File.Delete(fullPath);
+                                    else
+                                        using (var fs = File.OpenWrite(fullPath))
+                                            fs.SetLength(remoteData.Size);
+
+                                    info.Refresh();
+                                }
+
+                                // Update local record
+                                var updated = new FileStruct
+                                {
+                                    Hash = hash,
+                                    Size = info.Length,
+                                    LastModified = info.LastWriteTimeUtc.Ticks
+                                };
+
+                                LocalConfig.Files[fileKey] = updated;
+
+                                return list; // this file is up-to-date now
+                            }
+                        }
+
+                        // If we get here, file really needs fixing
+                        list.Add(kvp);
+                    }
+
+                    return list;
+                })
+                .ToArray();
+
+            if (anyChecked)
+                Console.WriteLine();
+
+            return toFix;
+        }*/
+
+
         public static KeyValuePair<string, FileStruct>[] GetFilesToFix(ConfigStructure serverConfig)
         {
             ConcurrentBag<KeyValuePair<string, FileStruct>> filesToFix = [];
@@ -178,7 +268,9 @@ namespace FilesUpdaterLib
             //Console.WriteLine(JsonConvert.SerializeObject(serverConfig));
 #endif
 
-            Parallel.ForEach(serverConfig.Files, new ParallelOptions { MaxDegreeOfParallelism = Math.Min(Environment.ProcessorCount, 16) }, keyPair =>
+            var files = serverConfig.Files.ToArray();
+
+            Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = Math.Min(Environment.ProcessorCount, 16) }, keyPair =>
             {
                 string file = keyPair.Key;
 
@@ -191,7 +283,8 @@ namespace FilesUpdaterLib
 
                 bool lcExist = LocalConfig.Files.TryGetValue(file, out localData);
 
-                if (!lcExist) localData = new FileStruct();
+                if (!lcExist) 
+                     localData = new FileStruct();
 
                 bool modifiedSure = !lcExist || !info.Exists || remoteData.Hash != localData.Hash || info.Length != remoteData.Size;
 
@@ -201,7 +294,7 @@ namespace FilesUpdaterLib
                     {
                         checkedFiles = true;
 
-                        ConsoleHelper.WriteLine(AnsiColors.LightBlue, "Checking ", AnsiColors.LightGray, file);
+                        ConsoleHelper.WriteLine(AnsiColors.LightBlue + "Checking " + AnsiColors.LightGray + file);
 
                         uint hash = Hasher.Hash(filePath);
 
@@ -238,7 +331,8 @@ namespace FilesUpdaterLib
                 }
             });
 
-            if (checkedFiles) Console.WriteLine();
+            if (checkedFiles) 
+                Console.WriteLine();
 
             return filesToFix.ToArray();
         }

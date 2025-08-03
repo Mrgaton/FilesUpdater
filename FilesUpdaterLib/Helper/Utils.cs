@@ -27,7 +27,7 @@ namespace FilesUpdaterLib
 
         public static readonly string[] StaticExcludedFiles = [
             ConfigFileName,
-            UserConfigStruct.UpdaterFile,
+            //UserConfigStruct.UpdaterFile,
             CurrentFileName+ ".exe",
             //CurrentFileName+ ".cck",
             CurrentFileName + ".pdb"
@@ -61,7 +61,7 @@ namespace FilesUpdaterLib
         {
             if (string.IsNullOrEmpty(dir)) return GetDirFiles();
 
-            List<string> files = new List<string>();
+            List<string> files = [];
 
             foreach (var file in Directory.EnumerateFiles(dir))
             {
@@ -75,7 +75,8 @@ namespace FilesUpdaterLib
 
                 string filePath = file.Replace(rootDir ?? dir, "").TrimStart('\\');
 
-                if (filePath.EndsWith(PackedExtension, StringComparison.InvariantCultureIgnoreCase)) filePath = filePath.Substring(0, filePath.Length - Utils.PackedExtension.Length);
+                if (filePath.EndsWith(PackedExtension, StringComparison.InvariantCultureIgnoreCase))
+                    filePath = filePath.Substring(0, filePath.Length - Utils.PackedExtension.Length);
 
                 files.Add(filePath);
             }
@@ -147,8 +148,8 @@ namespace FilesUpdaterLib
 
                 if (!paths.Contains(file, StringComparer.InvariantCultureIgnoreCase)) //if (!paths.Any(p => string.Equals(file, p, StringComparison.InvariantCultureIgnoreCase)))
                 {
-                    ConsoleHelper.WriteLine(AnsiColors.Red, "Removing ",
-                        AnsiColors.Silver, file);
+                    ConsoleHelper.WriteLine(AnsiColors.Red+ "Removing "+
+                        AnsiColors.Silver+ file);
 
                     File.Delete(Path.Combine(directory, file));
 
