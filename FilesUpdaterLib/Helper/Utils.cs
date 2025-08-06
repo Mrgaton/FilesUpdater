@@ -118,8 +118,6 @@ namespace FilesUpdaterLib
 
             Console.WriteLine(new string('-', windowWidth));
         }
-#endif
-
         public static IEnumerable<KeyValuePair<string, FileStruct>> InterleaveDictionary(KeyValuePair<string, FileStruct>[] dict, int length)
         {
             /*if (dict.Length <= numCores * 2)
@@ -131,6 +129,9 @@ namespace FilesUpdaterLib
                 .Select(g => g.Select(x => x.entry).ToList())
                 .SelectMany(chunk => chunk); ;
         }
+#endif
+
+
 
         public static int RemoveUnmatchingFiles(IEnumerable<string> paths, string directory)
         {

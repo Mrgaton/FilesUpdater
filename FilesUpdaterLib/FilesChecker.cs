@@ -82,7 +82,7 @@ namespace FilesUpdaterLib
 #if DEBUG
             int threads = 1;
 #else
-            int threads = Math.Min(Environment.ProcessorCount * 2, (32 * 2) + 4);
+            int threads = Math.Min(1 + (Environment.ProcessorCount * 2), (32 * 2) + 4);
 #endif
 
             if (fileCount > 0)
