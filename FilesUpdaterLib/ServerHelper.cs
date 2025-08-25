@@ -59,9 +59,14 @@ namespace FilesUpdaterLib
             {
                 using (HttpResponseMessage res = client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead).Result)
                 {
-                    /*byte[] data = res.Content.ReadAsByteArrayAsync().Result;
+#if DEBUG
+                    byte[] data = res.Content.ReadAsByteArrayAsync().Result;
 
-                    Console.WriteLine(Encoding.UTF8.GetString(data));*/
+                    Console.WriteLine(System.Text.Encoding.UTF8.GetString(data));
+#endif
+
+                if (res.StatusCode != HttpStatusCode.OK)
+                        throw new InvalidDataException("Server data is vomit");
 
                     //return Utils.DeserealizeJson<ConfigStructure>(data);
                     //return Utils.Deserialize(new MemoryStream(data));
@@ -74,9 +79,9 @@ namespace FilesUpdaterLib
             }
         }
 
-        private static Stream GetStream(string relativePath, int chunk)
+        public static Stream GetStream(string baseUrl, string relativePath, int chunk)
         {
-            using (HttpRequestMessage req = new HttpRequestMessage(HttpMethod.Get, BaseUrl + relativePath.Replace('\\', '/').Trim('/').ToLower() + '.' + chunk.ToString() + Utils.PackedExtension))
+            using (HttpRequestMessage req = new HttpRequestMessage(HttpMethod.Get, baseUrl + relativePath.Replace('\\', '/').Trim('/').ToLower() + '.' + chunk.ToString() + Utils.PackedExtension))
             {
                 HttpResponseMessage res = client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead).Result;
 
@@ -112,7 +117,7 @@ namespace FilesUpdaterLib
                 if (totalChunks <= 1)
                 {
                     using (FileStream fileStream = new FileStream(outPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, FileBufferSize))
-                    using (BrotliStream compressionStream = new BrotliStream(GetStream(relativePath, 0), CompressionMode.Decompress, false))
+                    using (BrotliStream compressionStream = new BrotliStream(GetStream(BaseUrl, relativePath, 0), CompressionMode.Decompress, false))
                     {
                         compressionStream.CopyTo(fileStream, BufferSize);
 
@@ -271,14 +276,14 @@ namespace FilesUpdaterLib
                     return next;
                 }
 
-                return _currentIndex < _streamCount ? GetStream(_streamsPath, _currentIndex++) : null;
+                return _currentIndex < _streamCount ? GetStream(BaseUrl, _streamsPath, _currentIndex++) : null;
             }
 
             private void PrefetchNextStream()
             {
                 if (_prefetchTask == null && _currentIndex < _streamCount)
                 {
-                    _prefetchTask = Task.Run(() => GetStream(_streamsPath, _currentIndex++));
+                    _prefetchTask = Task.Run(() => GetStream(BaseUrl, _streamsPath, _currentIndex++));
                 }
             }
 

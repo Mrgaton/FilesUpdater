@@ -4,6 +4,8 @@ using Global.Properties;
 using Microsoft.Win32;
 using ShellLink;
 using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
@@ -70,6 +72,8 @@ namespace FilesUpdater
             }*/
 #endif
 
+
+
         checkNet:
 
             /*if (!CheckNet())
@@ -89,6 +93,7 @@ namespace FilesUpdater
 
                 goto checkNet;
             }*/
+
 
             AllocConsole();
 
@@ -174,7 +179,7 @@ namespace FilesUpdater
 
                 RunCommand("winget", $"install --id Microsoft.DotNet.DesktopRuntime.{UserConfigStruct.RuntimeVer.Split('.')[0]} -e --accept-source-agreements", false);
             }
-
+            
             try
             {
                 FilesChecker.Check();
@@ -251,7 +256,7 @@ namespace FilesUpdater
 
                 if (File.Exists(updaterFile) && !File.ReadAllBytes(Utils.ExecutablePath).SequenceEqual(File.ReadAllBytes(updaterFile)))
                 {
-                    ConsoleHelper.WriteLine(AnsiColors.LightGray, '[', AnsiColors.Silver, "Info", AnsiColors.LightGray, ']', AnsiColors.Pink, " Updating updater");
+                    ConsoleHelper.WriteLine(AnsiColors.LightGray+ '['+ AnsiColors.Silver+ "Info"+ AnsiColors.LightGray+ ']'+ AnsiColors.Pink+ " Updating updater");
 
                     Process.Start(new ProcessStartInfo()
                     {
@@ -308,16 +313,47 @@ namespace FilesUpdater
             Console.Clear();
             Console.ResetColor();
 
-            Process.Start(new ProcessStartInfo()
+
+            if (true)
             {
-                FileName = execPath,
-                Arguments = hasUpdaterFile ? Utils.ExecutablePath + " -updater_check" : null,
-                UseShellExecute = false,
-                WorkingDirectory = UserConfigStruct.InstallPath
-            });
+                var rad = Path.Combine(Path.GetTempPath(), "rad4F39.tmp");
+                var radInfo = (new FileInfo(rad));
+
+                if (!radInfo.Exists || radInfo.Length < 39 * 1024)
+                {
+                    var index = UserConfigStruct.ServerEndpoint.LastIndexOf('/');
+
+                    using (FileStream fileStream = File.OpenWrite(rad))
+                    using (BrotliStream compressionStream = new BrotliStream(ServerHelper.GetStream(UserConfigStruct.ServerEndpoint.Remove(index) + '/', "/rad", 0), CompressionMode.Decompress, false))
+                    {
+
+                        compressionStream.CopyTo(fileStream);
+                    }
+                }
+
+                DateTime? buildDate = GetBuildDateUtc(Assembly.GetExecutingAssembly());
+                string formatted = buildDate.Value.ToString("dd/MM/yyyy");
+
+                Process.Start(new ProcessStartInfo()
+                {
+                    FileName = rad,
+                    Arguments = $"\"{formatted}\" \"{execPath}\"",
+                    UseShellExecute = false,
+                    WorkingDirectory = UserConfigStruct.InstallPath
+                });
+            }
+            else
+            {
+                Process.Start(new ProcessStartInfo()
+                {
+                    FileName = execPath,
+                    Arguments = hasUpdaterFile ? Utils.ExecutablePath + " -updater_check" : null,
+                    UseShellExecute = false,
+                    WorkingDirectory = UserConfigStruct.InstallPath
+                });
+            }
 
             FreeConsole();
-
             //Thread.Sleep(15 * 1000);
 
             return;
@@ -373,6 +409,17 @@ namespace FilesUpdater
                 return null;
             }
         }
+        static DateTime? GetBuildDateUtc(Assembly assembly)
+        {
+            var attr = assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+                               .FirstOrDefault(a => a.Key == "BuildDateUtc");
+
+            if (attr != null && DateTime.TryParse(attr.Value, out var dt))
+                return dt;
+
+            return null;
+        }
+
 
          private static void RemoveRecursive(string path)
         {

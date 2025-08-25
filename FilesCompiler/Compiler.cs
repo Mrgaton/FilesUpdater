@@ -307,9 +307,9 @@ namespace FilesUpdaterLib
             {
                 using (FileStream compressedFileStream = new FileStream(destinationFile, FileMode.Create))
                 {
-                    using (DeflateStream compressionStream = new DeflateStream(compressedFileStream, new ZLibCompressionOptions() { CompressionLevel = 9, CompressionStrategy = ZLibCompressionStrategy.Default }, false))
+                    using (DeflateStream zc = new DeflateStream(compressedFileStream, new ZLibCompressionOptions() { CompressionLevel = 9, CompressionStrategy = ZLibCompressionStrategy.Default }, false))
                     {
-                        originalFileStream.CopyTo(compressionStream);
+                        originalFileStream.CopyTo(zc);
                     }
                 }
             }
@@ -322,9 +322,9 @@ namespace FilesUpdaterLib
                 {
                     //BrotliEncoder enc = new BrotliEncoder(11, 24);
                
-                    using (BrotliStream compressionStream = new BrotliStream(compressedFileStream,  CompressionLevel.SmallestSize, leaveOpen: false))
+                    using (BrotliStream zc = new BrotliStream(compressedFileStream,  CompressionLevel.SmallestSize, leaveOpen: false))
                     {
-                        originalFileStream.CopyTo(compressionStream);
+                        originalFileStream.CopyTo(zc);
                     }
                 }
             }

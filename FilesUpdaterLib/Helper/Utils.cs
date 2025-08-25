@@ -201,9 +201,9 @@ namespace FilesUpdaterLib
         {
             using (var compressedStream = new MemoryStream())
             {
-                using (var compressionStream = new BrotliStream(compressedStream, CompressionLevel.SmallestSize))
+                using (var zc = new BrotliStream(compressedStream, CompressionLevel.SmallestSize))
                 {
-                    compressionStream.Write(data, 0, data.Length);
+                    zc.Write(data, 0, data.Length);
                 }
 
                 return compressedStream.ToArray();
@@ -214,11 +214,11 @@ namespace FilesUpdaterLib
         {
             using (var compressedStream = new MemoryStream(data))
             {
-                using (var decompressionStream = new BrotliStream(compressedStream, CompressionMode.Decompress))
+                using (var dezc = new BrotliStream(compressedStream, CompressionMode.Decompress))
                 {
                     using (var resultStream = new MemoryStream())
                     {
-                        decompressionStream.CopyTo(resultStream);
+                        dezc.CopyTo(resultStream);
 
                         return resultStream.ToArray();
                     }

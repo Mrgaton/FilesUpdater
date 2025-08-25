@@ -15,8 +15,4 @@
     <Compile Include="..\..\..\CSharp Shared\IniReader.cs" Link="Helper\IniReader.cs" />
   </ItemGroup>
 
-  <ItemGroup>
-    <PackageReference Include="System.IO.Compression" Version="4.3.0" />
-  </ItemGroup>
-
 </Project>
