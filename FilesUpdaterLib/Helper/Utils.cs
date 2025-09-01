@@ -89,8 +89,8 @@ namespace FilesUpdaterLib
             {
                 files.AddRange(GetDirFiles(subdir, rootDir ?? dir));
             }
-
-            if (DeleteEmptyDirectories && files.Count == 0 && subdirs.Length == 0 && !UserConfigStruct.ExcludedDirectories.Any(d => dir.EndsWith(d, StringComparison.InvariantCultureIgnoreCase)))
+            
+            if (rootDir != null && DeleteEmptyDirectories && files.Count == 0 && subdirs.Length == 0 && !UserConfigStruct.ExcludedDirectories.Any(d => dir.EndsWith(d, StringComparison.InvariantCultureIgnoreCase)))
             {
                 Directory.Delete(dir);
             }

@@ -176,10 +176,7 @@ namespace FilesUpdaterLib
                 Console.WriteLine(AnsiColors.Red + "\nSomething went wrong while decoding data on " + relativePath);
                 //Console.WriteLine(res.Content.ReadAsStringAsync().Result);
 
-                Console.WriteLine();
-
-                Console.WriteLine(ex.ToString());
-                Console.ForegroundColor = ConsoleColor.DarkCyan;
+                throw;
             }
             finally
             {
