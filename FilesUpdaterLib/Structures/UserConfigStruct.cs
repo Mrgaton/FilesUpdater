@@ -6,25 +6,27 @@ namespace FilesUpdaterLib
 {
     public static class UserConfigStruct
     {
-        public static bool Loaded { get; set; } = false;
-        public static string ServerEndpoint { get; set; }
-        public static string RuntimeVer { get; set; }
+        public static bool Loaded = false;
 
-        public static string ProyectName { get; set; }
+        public static string ServerEndpoint;
 
-        public static string UpdaterFile { get; set; }
+        public static string NetRuntime = string.Empty;
 
-        public static bool RemoveEmptyDirs { get; set; } = true;
-        public static bool CreateStartIcon { get; set; } = true;
+        public static string ProyectName;
 
-        public static string InstallPath { get; set; }
+        public static string UpdaterFile;
 
-        public static string[] ExcludedExtensions { get; set; } = [];
-        public static string[] ExcludedFiles { get; set; } = [];
-        public static string[] ExcludedDirectories { get; set; } = [];
-        public static bool HighCompression { get; set; } = true;
-        public static bool Shortcut { get; set; } = true;
-        public static bool SpecialExec { get; set; } = true;
+        public static bool RemoveEmptyDirs  = true;
+
+        public static string InstallPath;
+
+        public static HashSet<string> ExcludedExtensions = [];
+        public static HashSet<string> ExcludedFiles = [];
+        public static HashSet<string> ExcludedDirectories = [];
+
+        public static bool HighCompression = true;
+        public static bool Shortcut = true;
+        public static bool SpecialExec = false;
 
 
         //public IDictionary<string, string> Env { get; set; } = new
@@ -39,24 +41,29 @@ namespace FilesUpdaterLib
                 var reader = new IniReader(data);
 
                 ProyectName = reader.GetValue("ProyectName");
-                RuntimeVer = reader.GetValue("RuntimeVer");
+                NetRuntime = reader.GetValue("NetRuntime");
                 ServerEndpoint = reader.GetValue("ServerEndpoint");
 
                 UpdaterFile = reader.GetValue("UpdaterFile");
 
-                RemoveEmptyDirs = bool.Parse(reader.GetValue("RemoveEmptyDirs"));
-                CreateStartIcon = bool.Parse(reader.GetValue("CreateStartIcon"));
+                bool.TryParse(reader.GetValue("RemoveEmptyDirs"), out RemoveEmptyDirs);
 
                 InstallPath = Environment.ExpandEnvironmentVariables(reader.GetValue("InstallPath"));
 
-                ExcludedExtensions = ParseArray(reader.GetValue("ExcludedExtensions").ToLower());
-                ExcludedFiles = CleanPaths(ParseArray(reader.GetValue("ExcludedFiles").ToLower()).Union(Utils.StaticExcludedFiles));
-                ExcludedDirectories = CleanPaths(ParseArray(reader.GetValue("ExcludedDirectories").ToLower()).Union(Utils.StaticExcludedDirectories));
+                ExcludedExtensions = new(ParseArray(reader.GetValue("ExcludedExtensions").ToLower()).Union(Utils.StaticExcludedExtensions), StringComparer.OrdinalIgnoreCase);
+                
+                ExcludedFiles = new((ParseArray(reader.GetValue("ExcludedFiles").ToLower()).Union(Utils.StaticExcludedFiles)), StringComparer.OrdinalIgnoreCase);
+                ExcludedDirectories = new((ParseArray(reader.GetValue("ExcludedDirectories").ToLower()).Union(Utils.StaticExcludedDirectories)), StringComparer.OrdinalIgnoreCase);
 
-                HighCompression = bool.Parse(reader.GetValue("HighCompression"));
-                Shortcut = bool.Parse(reader.GetValue("Shortcut"));
-                SpecialExec = bool.Parse(reader.GetValue("SpecialExec"));
+#if DEBUG
+                if (ExcludedFiles.Any(f => f.StartsWith('/') || f.StartsWith('\\') || ExcludedDirectories.Any(d => d.StartsWith('/') || d.StartsWith('\\'))))
+                    throw new Exception("one of file exclusion or dir exclusion entry starts with / or \\");
+#endif
 
+                bool.TryParse(reader.GetValue("HighCompression"), out HighCompression);
+                bool.TryParse(reader.GetValue("Shortcut"), out Shortcut);
+                bool.TryParse(reader.GetValue("SpecialExec"), out SpecialExec);
+        
                 //config.ExcludedExtensions=ParseArray(ReadIni("ExcludedExtensions", file));
 
                 Loaded = true;
@@ -67,8 +74,9 @@ namespace FilesUpdaterLib
             }
         }
 
-        private static string[] CleanPaths(IEnumerable<string> arr) => arr.Select(f => '\\' + f.Replace('/', '\\').Trim('\\').ToLower()).ToArray(); // .Concat((Compiler.UserConfig ?? FilesChecker.UserConfig).ExcludedFiles)
+        //private static string[] CleanPaths(IEnumerable<string> arr) => arr.Select(f => f.Replace('/', '\\').Trim('\\').ToLower()).ToArray(); // .Concat((Compiler.UserConfig ?? FilesChecker.UserConfig).ExcludedFiles)
 
-        private static string[] ParseArray(string b) => b.Split(';').Select(e => e.Trim('\"', ' ')).ToArray();
+        private static string[] ParseArray(string b) => 
+            b.Split(';').Select(e => e.Replace('/', '\\').Trim('\"', ' ')).Where(e => e != "").ToArray();
     }
 }

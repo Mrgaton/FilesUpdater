@@ -1,12 +1,7 @@
-﻿using System;
-using System.IO;
-using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
+﻿using System.IO;
 
 namespace FilesUpdaterLib
-{ 
-    /*
+{/*
     internal class XorStream : Stream
     {
         private readonly Stream _baseStream;
@@ -50,7 +45,12 @@ namespace FilesUpdaterLib
             return bytesRead;
         }
 
-        private void XorBuffer(byte[] buffer, int offset, int count)
+    
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            XorBuffer(buffer, offset, count);
+            _baseStream.Write(buffer, 0, count);
+        }    private void XorBuffer(byte[] buffer, int offset, int count)
         {
             for (int i = 0; i < count; i++)
             {
@@ -62,11 +62,6 @@ namespace FilesUpdaterLib
             }
         }
 
-        public override void Write(byte[] buffer, int offset, int count)
-        {
-            XorBuffer(buffer, offset, count);
-            _baseStream.Write(buffer, 0, count);
-        }
 
         public override async Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
         {

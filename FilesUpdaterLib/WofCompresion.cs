@@ -33,7 +33,7 @@ namespace FilesUpdaterLib
 
         public static int WOFCompressFile(string path, CompressionAlgorithm alg = CompressionAlgorithm.LZX)
         {
-            if (alg == CompressionAlgorithm.NONE) 
+            if (alg == CompressionAlgorithm.NONE)
                 return 0;
 
             using (FileStream fs = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))

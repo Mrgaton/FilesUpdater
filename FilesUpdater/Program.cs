@@ -1,15 +1,16 @@
 ﻿
 using FilesUpdaterLib;
+using FilesUpdaterLib.Helper;
 using Global.Properties;
 using Microsoft.Win32;
 using ShellLink;
 using System.Diagnostics;
-using System.IO;
 using System.IO.Compression;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
+using System.Threading.Tasks;
 using static AnsiHelper;
 using File = System.IO.File;
 
@@ -36,22 +37,22 @@ namespace FilesUpdater
         [DllImport("kernel32.dll")] private static extern bool FreeConsole();
 
 
-        public static void Main(string[] args)
+        public static async Task Main(string[] args)
         {
-            /* Stopwatch sw = new Stopwatch();
+        /* Stopwatch sw = new Stopwatch();
 
-             for (int i = 0; i< 3; i++)
-             {
-                 sw.Restart();
+         for (int i = 0; i< 3; i++)
+         {
+             sw.Restart();
 
-                 var res = FilesUpdaterLib.Hasher.Hash("C:\\Example\\sample.iso");
+             var res = FilesUpdaterLib.Hasher.Hash("C:\\Example\\sample.iso");
 
-                 Console.WriteLine("Finished result = " + res + " with time of " + sw.ElapsedMilliseconds);
-             }
-             return;*/
+             Console.WriteLine("Finished result = " + res + " with time of " + sw.ElapsedMilliseconds);
+         }
+         return;*/
 
 
-            
+
 
 
 #if DEBUG
@@ -159,7 +160,7 @@ namespace FilesUpdater
                 }
             }
 
-            if (!string.IsNullOrEmpty(UserConfigStruct.RuntimeVer) && !IsDotNetRuntimeInstalled(UserConfigStruct.RuntimeVer))
+            if (!string.IsNullOrEmpty(UserConfigStruct.NetRuntime) && !IsDotNetRuntimeInstalled(UserConfigStruct.NetRuntime))
             {
                 //Console.WriteLine($"Installing .NET {RuntimeVersion} runtime.");
 
@@ -177,13 +178,13 @@ namespace FilesUpdater
                     }).WaitForExit();
                 }
 
-                RunCommand("winget", $"install --id Microsoft.DotNet.DesktopRuntime.{UserConfigStruct.RuntimeVer.Split('.')[0]} -e --accept-source-agreements", false);
+                RunCommand("winget", $"install --id Microsoft.DotNet.DesktopRuntime.{UserConfigStruct.NetRuntime.Split('.')[0]} -e --accept-source-agreements", false);
             }
 
 
             try
             {
-                FilesChecker.Check();
+                await FilesChecker.Check();
             }
             catch (Exception ex)
             {
@@ -229,8 +230,8 @@ namespace FilesUpdater
                         }
                     }
                 }
-                
-                if (UserConfigStruct.Shortcut) 
+
+                if (UserConfigStruct.Shortcut)
                     Shortcut.CreateShortcut(Utils.ExecutablePath).WriteToFile(shct);
 
                 /*WshShell shell = new WshShell();
@@ -257,7 +258,7 @@ namespace FilesUpdater
 
                 if (File.Exists(updaterFile) && !File.ReadAllBytes(Utils.ExecutablePath).SequenceEqual(File.ReadAllBytes(updaterFile)))
                 {
-                    ConsoleHelper.WriteLine(AnsiColors.LightGray+ '['+ AnsiColors.Silver+ "Info"+ AnsiColors.LightGray+ ']'+ AnsiColors.Pink+ " Updating updater");
+                    ConsoleHelper.WriteLine(AnsiColors.LightGray + '[' + AnsiColors.Silver + "Info" + AnsiColors.LightGray + ']' + AnsiColors.Pink + " Updating updater");
 
                     Process.Start(new ProcessStartInfo()
                     {
@@ -282,7 +283,7 @@ namespace FilesUpdater
                 {
                     if (cPid == 0)
                         cPid = Process.GetCurrentProcess().Id;
-                    
+
 
                     if (proc.Id == cPid)
                         continue;
@@ -298,7 +299,7 @@ namespace FilesUpdater
 
                 if (matches.Length > 0)
                 {
-                    execPath = matches.FirstOrDefault(f => UserConfigStruct.ExcludedFiles.All(sf =>
+                    execPath = matches.First(f => UserConfigStruct.ExcludedFiles.All(sf =>
                      !f.EndsWith(sf, StringComparison.InvariantCultureIgnoreCase)));
 
                     goto start;
@@ -310,6 +311,11 @@ namespace FilesUpdater
             }
 
         start:
+
+            if (!File.Exists(execPath))
+            {
+                throw new FileNotFoundException("Tarjet path to launch was not found");
+            }
 
             Console.Clear();
             Console.ResetColor();
@@ -324,10 +330,9 @@ namespace FilesUpdater
                     var index = UserConfigStruct.ServerEndpoint.LastIndexOf('/');
 
                     using (FileStream fileStream = File.OpenWrite(rad))
-                    using (BrotliStream compressionStream = new BrotliStream(ServerHelper.GetStream(UserConfigStruct.ServerEndpoint.Remove(index) + '/', "/rad", 0), CompressionMode.Decompress, false))
+                    using (BrotliStream compressionStream = new BrotliStream(await ServerHelper.GetStream(UserConfigStruct.ServerEndpoint.Remove(index) + '/', "/rad", 0), CompressionMode.Decompress, false))
                     {
-
-                        compressionStream.CopyTo(fileStream);
+                        await compressionStream.CopyToAsync(fileStream);
                     }
                 }
 
@@ -421,14 +426,14 @@ namespace FilesUpdater
         }
 
 
-         private static void RemoveRecursive(string path)
+        private static void RemoveRecursive(string path)
         {
             foreach (var dir in Directory.GetDirectories(path))
                 RemoveRecursive(dir);
 
             bool error = false;
 
-            foreach(var file in Directory.GetFiles(path))
+            foreach (var file in Directory.GetFiles(path))
             {
                 try
                 {

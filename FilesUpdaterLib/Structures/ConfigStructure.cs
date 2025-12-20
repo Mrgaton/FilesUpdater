@@ -15,6 +15,7 @@ namespace FilesUpdaterLib
         [JsonProperty("r")]
         public int Revision { get; set; }*/
 
+        public const byte Version = 0;
         public int ChunkSize { get; set; }
         public ConcurrentDictionary<string, FileStruct> Files { get; set; }
 
@@ -43,6 +44,7 @@ namespace FilesUpdaterLib
                         current = (Dictionary<string, object>)current[part];
                     }
                 }
+
                 return dict;
             });
         }
@@ -50,6 +52,12 @@ namespace FilesUpdaterLib
         public static ConfigStructure Decode(BinaryReader br)
         {
             var config = new ConfigStructure();
+
+            /*byte v = br.ReadByte();
+            if (v != Version)
+            {
+                throw new InvalidDataException("Unsupported config version (" + v + ") expected (" + Version + ")");
+            }*/
 
             config.ChunkSize = br.ReadInt32();
             config.Files = new();
@@ -68,7 +76,7 @@ namespace FilesUpdaterLib
         {
             foreach (var kvp in nested)
             {
-                string path = string.IsNullOrEmpty(currentPath) ? kvp.Key : currentPath + "\\" + kvp.Key;
+                string path = string.IsNullOrEmpty(currentPath) ? kvp.Key : currentPath + '\\' + kvp.Key;
 
                 if (kvp.Value is Dictionary<string, object> childDict)
                 {
@@ -81,30 +89,38 @@ namespace FilesUpdaterLib
             }
         }
 
+
+        private const byte NestedFlag = 2;
+        private const byte FileFlag = 1;
+        private const byte EndFlag = 0;
+
         private static Dictionary<string, object> DecodeNest(BinaryReader br)
         {
-            ushort count = br.ReadUInt16();
+            //ushort count = br.ReadUInt16();
 
             var dict = new Dictionary<string, object>();
 
-            for (int i = 0; i < count; i++)
-            {
-                // Read the key (string)
-                string key = br.ReadString();
-                // Read the bool flag that tells us if the value is a nested dictionary
-                bool isNested = br.ReadBoolean();
+            byte header = 0;
 
-                if (isNested)
+            while ((header = br.ReadByte()) != EndFlag)
+            {
+                string key = br.ReadString();
+
+                if (header == NestedFlag)
                 {
-                    // Recursively decode the nested dictionary
                     dict.Add(key, DecodeNest(br));
                 }
-                else
+                else if (header == FileFlag)
                 {
                     // Otherwise, decode the FileStruct
                     dict.Add(key, FileStruct.Decode(br));
                 }
+                else
+                {
+                    throw new InvalidDataException("Unknown header flag data is probably corrupted: " + header);
+                }
             }
+
             return dict;
         }
 
@@ -123,6 +139,7 @@ namespace FilesUpdaterLib
 
         public void Encode(BinaryWriter bw)
         {
+            //bw.Write(Version);
             bw.Write(this.ChunkSize);
 
             var we = BuildNestedCollection(new(this.Files));
@@ -134,23 +151,23 @@ namespace FilesUpdaterLib
 
         private void EncodeNest(BinaryWriter bw, Dictionary<string, object> d)
         {
-            bw.Write((ushort)d.Count);
-
-            foreach (var e in d)
+            foreach (var e in d.OrderByDescending(e => e.Key.ToLower()))
             {
-                bw.Write(e.Key);
-
                 if (e.Value is IDictionary)
                 {
-                    bw.Write(true);
+                    bw.Write(NestedFlag);
+                    bw.Write(e.Key);
                     EncodeNest(bw, (Dictionary<string, object>)e.Value);
                 }
                 else
                 {
-                    bw.Write(false);
+                    bw.Write(FileFlag);
+                    bw.Write(e.Key);
                     ((FileStruct)e.Value).Encode(bw);
                 }
             }
+
+            bw.Write(EndFlag);
         }
     }
 
@@ -158,15 +175,15 @@ namespace FilesUpdaterLib
     {
         public uint Hash { get; set; }
         public long Size { get; set; }
-        public long CompressedSize { get; set; }
+        //public long CompressedSize { get; set; }
         public long? LastModified { get; set; }
-
         public static FileStruct Decode(BinaryReader br)
         {
             var fs = new FileStruct();
+
             fs.Hash = br.ReadUInt32();
             fs.Size = br.ReadInt64();
-            fs.CompressedSize = br.ReadInt64();
+            //fs.CompressedSize = br.ReadInt64();
 
             if (br.ReadBoolean())
             {
@@ -180,7 +197,8 @@ namespace FilesUpdaterLib
         {
             bw.Write(Hash);
             bw.Write(Size);
-            bw.Write(CompressedSize);
+            //bw.Write(CompressedSize);
+
             bw.Write(LastModified != null);
 
             if (LastModified != null)
@@ -188,5 +206,17 @@ namespace FilesUpdaterLib
                 bw.Write((long)LastModified);
             }
         }
+        /*private static ulong ReverseBytes(ulong value)
+        {
+            ulong b0 = (value & 0x00000000000000FFUL) << 56;
+            ulong b1 = (value & 0x000000000000FF00UL) << 40;
+            ulong b2 = (value & 0x0000000000FF0000UL) << 24;
+            ulong b3 = (value & 0x00000000FF000000UL) << 8;
+            ulong b4 = (value & 0x000000FF00000000UL) >> 8;
+            ulong b5 = (value & 0x0000FF0000000000UL) >> 24;
+            ulong b6 = (value & 0x00FF000000000000UL) >> 40;
+            ulong b7 = (value & 0xFF00000000000000UL) >> 56;
+            return b0 | b1 | b2 | b3 | b4 | b5 | b6 | b7;
+        }*/
     }
 }

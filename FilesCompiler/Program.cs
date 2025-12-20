@@ -10,7 +10,7 @@ namespace FilesCompiler
     {
         static void BenchmarkCompression(string inputFile)
         {
-           Console.WriteLine("Benchmark results for: " + inputFile);
+            Console.WriteLine("Benchmark results for: " + inputFile);
 
             var bufferSize = 86 * 1024 * 1024;
             byte[] buffer = new byte[bufferSize]; // 1 MB copy buffer
@@ -27,7 +27,7 @@ namespace FilesCompiler
                 zc.SetParameter(ZSTD_cParameter.ZSTD_c_chainLog, 30); // Higher than 27 for deeper chaining
                 zc.SetParameter(ZSTD_cParameter.ZSTD_c_searchLog, 8); // Slightly higher for more searches
                 zc.SetParameter(ZSTD_cParameter.ZSTD_c_minMatch, 3); // Lower for potentially better ratio
-               
+
                 // Enable Long Distance Matching for potential ratio improvements on structured data
                 zc.SetParameter(ZSTD_cParameter.ZSTD_c_enableLongDistanceMatching, 1);
                 zc.SetParameter(ZSTD_cParameter.ZSTD_c_ldmHashLog, 24); // High for better LDM
@@ -80,7 +80,7 @@ namespace FilesCompiler
 #endif
 
             Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.Idle;
-             
+
             if (args.Length > 0)
             {
                 Console.WriteLine(@"Usage:
@@ -92,11 +92,9 @@ namespace FilesCompiler
                     string path = Path.GetFullPath(args[1]);
 
                     Console.WriteLine("Config path: " + path);
-
                     UserConfigStruct.LoadFrom(File.ReadAllText(args[1]));
 
                     Console.WriteLine("Target Path: " + Path.GetFullPath(args[2]));
-
                     Compiler.Compile(args[2] ?? ".");
 
                     if (args.Length >= 4 && !string.IsNullOrEmpty(args[3]))

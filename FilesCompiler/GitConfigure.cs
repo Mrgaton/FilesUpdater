@@ -1,9 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+﻿using System.Diagnostics;
 
 namespace FilesCompiler
 {
@@ -25,21 +20,30 @@ namespace FilesCompiler
                 CreateNoWindow = true,
             };
 
-            using (Process process = new Process())
+            try
             {
-                process.StartInfo = psi;
-                process.Start();
-                string output = process.StandardOutput.ReadToEnd();
-                string error = process.StandardError.ReadToEnd();
-                process.WaitForExit();
-
-                if (process.ExitCode != 0)
+                using (Process process = new Process())
                 {
-                    throw new Exception($"Git command failed: {command}\nError: {error}");
-                }
+                    process.StartInfo = psi;
+                    process.Start();
+                    string output = process.StandardOutput.ReadToEnd();
+                    string error = process.StandardError.ReadToEnd();
+                    process.WaitForExit();
 
-                return output;
+                    if (process.ExitCode != 0)
+                    {
+                        throw new Exception($"Git command failed: {command}\nError: {error}");
+                    }
+
+                    return output;
+                }
             }
+            catch (Exception ex)
+            {
+                Console.WriteLine(ex);
+            }
+
+            return null;
         }
 
         /// <summary>
@@ -131,8 +135,13 @@ namespace FilesCompiler
 
             // --- 4. Create Initial Orphan Branch ---
             // Always start on a temporary orphan branch to ensure no prior history is linked.
-            RunGitCommand($"checkout --orphan {TempBranchName}", repoDirectory);
-            Console.WriteLine($"Created and switched to temporary orphan branch: {TempBranchName}");
+       
+            try
+            {
+                RunGitCommand($"checkout --orphan {TempBranchName}", repoDirectory);
+                Console.WriteLine($"Created and switched to temporary orphan branch: {TempBranchName}");
+            }
+            catch { }
 
             // --- 5. File Batching and Committing ---
             Console.WriteLine("Scanning files for batching...");
@@ -167,7 +176,7 @@ namespace FilesCompiler
                 long fileSize = fileInfo.Length;
 
                 // Check if adding this file exceeds the limit *and* the current batch isn't empty
-                if (currentBatchSizeBytes > 0 && currentBatchSizeBytes + fileSize > BatchSizeLimitBytes)
+                if (currentBatchSizeBytes > 0 && currentBatchSizeBytes + fileSize > BatchSizeLimitBytes || string.Join("\"  \"", currentBatchRelativePaths).Length >= 7000)
                 {
                     // Commit the current batch before starting a new one
                     CommitAndPushBatch(repoDirectory, currentBatchRelativePaths, batchNumber++, TempBranchName);
