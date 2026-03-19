@@ -24,6 +24,7 @@ namespace FilesUpdaterLib
         }
 
 
+        
         //private static Random rand = new Random();
         private static void UpdateTitle(long downloaded = 0, long total = 0)
         {
@@ -37,6 +38,14 @@ namespace FilesUpdaterLib
             }
         }
 
+        private static long TotalToDownload = 0;
+        private static long AproxFileCount = 0;
+        private static long CurrentDownloaded = 0;
+
+        private static int DownloadingIndex = 0;
+        private static int DownloadedIndex = 0;
+
+        private static int ConfigDirty = 0;
         public static async Task Check()
         {
             //if (!UserConfigStruct.Loaded) Utils.ThrowNullConfig();
@@ -57,6 +66,8 @@ namespace FilesUpdaterLib
 
             var config = await ServerHelper.FetchConfig();
 
+            Utils.ChunkSize = config.ChunkSize;
+
             Console.SetCursorPosition(0, Console.CursorTop);
             ConsoleHelper.WriteLine(AnsiColors.LightGray + '[' + AnsiColors.Silver + "Info" + AnsiColors.LightGray + ']' + AnsiColors.Orange + " Starting checks\n");
 
@@ -68,9 +79,9 @@ namespace FilesUpdaterLib
                 {
                     using (FileStream fs = File.Open(LocalConfigPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
                     {
-                            LocalConfig = Utils.Deserialize(fs);
+                        LocalConfig = Utils.Deserialize(fs);
 
-                            configExist = LocalConfig.Files.Count > 0;
+                        configExist = LocalConfig.Files.Count > 0;
                     }
                 }
             }
@@ -83,7 +94,7 @@ namespace FilesUpdaterLib
             }
 
             if (LocalConfig.Files == null)
-                LocalConfig.Files = [];
+                LocalConfig.Files = new ConcurrentDictionary<string, FileStruct>();
 
             Utils.RemoveUnmatchingFiles(UserConfigStruct.InstallPath, new(config.Files.Select(kvp => kvp.Key)));
             Utils.DeleteEmptyDirectories(UserConfigStruct.InstallPath);
@@ -96,115 +107,203 @@ namespace FilesUpdaterLib
             Stopwatch sw = new Stopwatch();
 
 
-            var filesToFix = GetFilesToFix(config);
-            int fileCount = filesToFix.Length;
-
 #if DEBUG
             int threads = 1;
 #else
             int threads = Math.Min(Environment.ProcessorCount * 2, 32);
 #endif
 
-            if (fileCount > 0)
+
+            UpdateTitle(CurrentDownloaded, TotalToDownload);
+
+            AproxFileCount = config.Files.Count;
+
+            using var autoSaveCts = new CancellationTokenSource();
+            Task autoSaveTask = AutoSaveLoopAsync(autoSaveCts.Token);
+
+            await Parallel.ForEachAsync(config.Files.OrderByDescending(f => f.Value.Size), new ParallelOptions { MaxDegreeOfParallelism = threads, CancellationToken = CancellationToken.None }, async (keyPair, ct) =>
             {
-                long totalToDownload = filesToFix.Sum(f => f.Value.Size);
-                long currentDownloaded = 0;
+                string file = keyPair.Key;
+                string filePath = Path.Combine(UserConfigStruct.InstallPath, file);
 
-                UpdateTitle(currentDownloaded, totalToDownload);
+                FileInfo info = new FileInfo(filePath);
 
-                int downloadingIndex = 0;
-                int downloadedIndex = 0;
+                FileStruct remoteData = keyPair.Value;
+                FileStruct localData = null;
 
-                //var ftf = filesToFix.AsParallel().AsOrdered().OrderByDescending((f) => f.Value.CompressedSize);
-                var ftf = filesToFix.OrderByDescending(f => f.Value.Size).ToList();
+                bool lcExist = LocalConfig.Files.TryGetValue(file, out localData);
 
-                //Parallel.ForEach(Utils.InterleaveDictionary(filesToFix, Math.Max(filesToFix.Length / Environment.ProcessorCount, 4)), new ParallelOptions { MaxDegreeOfParallelism = threads }, file =>
+                if (!lcExist)
+                    localData = new FileStruct();
 
-                await Parallel.ForEachAsync(ftf, new ParallelOptions { MaxDegreeOfParallelism = threads, CancellationToken = CancellationToken.None }, async (file, ct) =>
+                bool fileExists = info.Exists;
+                
+                bool needsCheck = !lcExist || !fileExists || remoteData.Hash != localData.Hash || info.Length != remoteData.Size || info.LastWriteTimeUtc.Ticks != localData.LastModified;
+                
+                if (!needsCheck)
                 {
-                    string filePath = Path.Combine(UserConfigStruct.InstallPath, file.Key);
+                    Interlocked.Decrement(ref AproxFileCount);
+                    return; 
+                }
 
-                    if (string.Equals(file.Key, UserConfigStruct.UpdaterFile, StringComparison.OrdinalIgnoreCase) && string.Equals(filePath, Utils.ExecutablePath, StringComparison.OrdinalIgnoreCase))
+                if (fileExists && needsCheck)
+                {
+                    ConsoleHelper.WriteLine(AnsiColors.LightBlue + "Checking " + AnsiColors.LightGray + file);
+
+                    if (info.Exists && info.Length == remoteData.Size)
+                    {
+                        ulong hash = XXH3Hasher.Hash(filePath);
+
+                        if (hash == remoteData.Hash)
+                        {
+                            keyPair.Value.LastModified = info.LastWriteTimeUtc.Ticks;
+                            keyPair.Value.Size = info.Length;
+                            keyPair.Value.Hash = hash;
+
+                            LocalConfig.Files[keyPair.Key] = keyPair.Value;
+                            Interlocked.Decrement(ref AproxFileCount);
+                            Interlocked.Exchange(ref ConfigDirty, 1);
+                            return;
+                        }
+                    }
+
+                    //else throw new InvalidDataException("WTF downloaded data doesnt match expected one in " + file);
+                }
+
+                Interlocked.Add(ref TotalToDownload, remoteData.Size);
+
+                bool isUpdaterFile = string.Equals(file, UserConfigStruct.UpdaterFile, StringComparison.OrdinalIgnoreCase);
+
+                bool updaterOnInstallPath = isUpdaterFile && string.Equals(Path.GetFullPath(filePath), Path.GetFullPath(Utils.ExecutablePath), StringComparison.OrdinalIgnoreCase);
+
+                if (isUpdaterFile)
+                {
+                    if (updaterOnInstallPath)
                     {
                         string tempPath = Path.GetTempFileName();
                         File.Move(Utils.ExecutablePath, tempPath, true);
                         Utils.RemoveOnBoot(tempPath);
                     }
+                }
 
-                    int retryTimeSeconds = 4;
-                retry:
+                int retryTimeSeconds = 4;
 
-                    try
+            retry:
+
+                try
+                {
+                    Interlocked.Increment(ref DownloadingIndex);
+
+                    ConsoleHelper.WriteLine(AnsiColors.Yellow + "Fixing " +
+                        AnsiColors.LightGray + '[' +
+                        AnsiColors.BrightYellow + Math.Round(AproxFileCount > 0 ? (DownloadingIndex / (double)AproxFileCount) * 100 : 100, 1).ToString("0.0") + '%' +
+                        AnsiColors.LightGray + "] " +
+                        AnsiColors.Silver + file);
+
+                    if (remoteData.Size > config.ChunkSize)
                     {
-                        FileStruct remoteFile = config.Files[file.Key];
-                        FileInfo info = new FileInfo(filePath);
+                        Progress<long> progress = new Progress<long>((long downloadedDelta) => {
+                            Interlocked.Add(ref CurrentDownloaded, downloadedDelta);
 
-                        Interlocked.Increment(ref downloadingIndex);
+                            UpdateTitle(CurrentDownloaded, TotalToDownload);
+                        });
 
-                        ConsoleHelper.WriteLine(AnsiColors.Yellow + "Fixing " +
-                            AnsiColors.LightGray + '[' +
-                            AnsiColors.BrightYellow + Math.Round((downloadingIndex / (double)fileCount) * 100, 1).ToString("0.0") + '%' +
-                            AnsiColors.LightGray + "] " +
-                            AnsiColors.Silver + file.Key);
-
-                        await ServerHelper.DownloadFileAsync(file.Key, filePath, file.Value, config.ChunkSize);
-
-                        info.Refresh();
-
-                        FileStruct localData = new()
-                        {
-                            LastModified = info.LastWriteTimeUtc.Ticks,
-                            Size = info.Length,
-                            Hash = remoteFile.Hash
-                        };
-
-                        LocalConfig.Files[file.Key] = localData;
-
-                        Interlocked.Add(ref currentDownloaded, file.Value.Size);
-                        UpdateTitle(currentDownloaded, totalToDownload);
-
-                        Interlocked.Increment(ref downloadedIndex);
-
-                        ConsoleHelper.WriteLine(AnsiColors.Green + "Fixed " +
-                            AnsiColors.LightGray + '[' +
-                            AnsiColors.BrightGreen + Math.Round((downloadedIndex / (double)fileCount) * 100, 1).ToString("0.0") + '%' +
-                            AnsiColors.LightGray + "] " +
-                            AnsiColors.Silver + file.Key);
+                        await ServerHelper.DownloadFileAsync(file, filePath, remoteData, config.ChunkSize, progress, ct);
                     }
-                    catch (Exception ex)
+                    else
                     {
-                        Interlocked.Decrement(ref downloadingIndex);
+                        await ServerHelper.DownloadFileAsync(file, filePath, remoteData, config.ChunkSize, ct: ct);
 
-                        Console.WriteLine(AnsiColors.Red + "\nSomething went wrong retrying in " + (retryTimeSeconds++) + " seconds:");
+                        Interlocked.Add(ref CurrentDownloaded, remoteData.Size);
+                        UpdateTitle(CurrentDownloaded, TotalToDownload);
+                    }
 
-                        if (ex is AggregateException)
-                        {
-                            Exception innerEx = ex.InnerException;
 
-                            while (innerEx != null)
+                    if (isUpdaterFile)
+                    {
+                        if (!updaterOnInstallPath)
+                         {
+                            string tempPath = Path.GetTempFileName();
+                            string currentPath = Utils.ExecutablePath;
+
+                            try
                             {
-                                Console.WriteLine(AnsiColors.Red + $"\n\nInner exception:\n" + innerEx.ToString());
-
-                                innerEx = innerEx.InnerException;
+                                File.Move(currentPath, tempPath, true);
+                                File.Copy(filePath, currentPath);
+                                Utils.RemoveOnBoot(tempPath);
+                            }
+                            catch
+                            {
+                                try
+                                {
+                                    if (!File.Exists(currentPath) && File.Exists(tempPath))
+                                    {
+                                        File.Move(tempPath, currentPath);
+                                    }
+                                }
+                                catch
+                                {
+                                    throw new Exception("Fatal error updating the updater.");
+                                }
                             }
                         }
-                        else
-                        {
-                            Console.WriteLine(ex.ToString());
-                        }
-
-                        await Task.Delay(retryTimeSeconds * 1000);
-                        goto retry;
                     }
-                });
 
-                if (downloadingIndex > 0)
-                {
-                    Console.WriteLine();
+                    info.Refresh();
+
+                    localData = new()
+                    {
+                        LastModified = info.LastWriteTimeUtc.Ticks,
+                        Size = info.Length,
+                        Hash = remoteData.Hash
+                    };
+
+                    LocalConfig.Files[file] = localData;
+                    Interlocked.Exchange(ref ConfigDirty, 1);
+                    Interlocked.Increment(ref DownloadedIndex);
+
+                    ConsoleHelper.WriteLine(AnsiColors.Green + "Fixed " +
+                        AnsiColors.LightGray + '[' +
+                        AnsiColors.BrightGreen + Math.Round(AproxFileCount > 0 ? (DownloadingIndex / (double)AproxFileCount) * 100 : 100, 1).ToString("0.0") + '%' +
+                        AnsiColors.LightGray + "] " +
+                        AnsiColors.Silver + file);
                 }
+                catch (Exception ex)
+                {
+                    Interlocked.Decrement(ref DownloadingIndex);
+
+                    Console.WriteLine(AnsiColors.Red + "\nSomething went wrong retrying in " + (retryTimeSeconds++) + " seconds:");
+
+                    if (ex is AggregateException)
+                    {
+                        Exception innerEx = ex.InnerException;
+
+                        while (innerEx != null)
+                        {
+                            Console.WriteLine(AnsiColors.Red + $"\n\nInner exception:\n" + innerEx.ToString());
+
+                            innerEx = innerEx.InnerException;
+                        }
+                    }
+                    else
+                    {
+                        Console.WriteLine(ex.ToString());
+                    }
+
+                    await Task.Delay(retryTimeSeconds * 1000);
+                    goto retry;
+                }
+            });
+
+            autoSaveCts.Cancel();
+            await autoSaveTask;
+
+            if (DownloadingIndex > 0)
+            {
+                Console.WriteLine();
             }
 
-            if (!configExist || filesToFix.Length > 0)
+            if (!configExist || TotalToDownload > 0)
             {
                 using (FileStream fs = File.Open(LocalConfigPath + ".tmp", FileMode.OpenOrCreate, FileAccess.Write, FileShare.None))
                 {
@@ -216,70 +315,36 @@ namespace FilesUpdaterLib
                 File.Move(LocalConfigPath + ".tmp", LocalConfigPath, overwrite: true);
             }
         }
-        public static KeyValuePair<string, FileStruct>[] GetFilesToFix(ConfigStructure serverConfig)
+        private static void SaveConfigSnapshot()
         {
-            ConcurrentBag<KeyValuePair<string, FileStruct>> filesToFix = [];
-
-            bool checkedFiles = false;
-
-#if DEBUG
-            //Console.WriteLine(JsonConvert.SerializeObject(serverConfig));
-#endif
-
-            var serverFiles = serverConfig.Files.ToArray();
-
-            Parallel.ForEach(serverFiles, new ParallelOptions { MaxDegreeOfParallelism = Math.Min(Environment.ProcessorCount, 16) }, keyPair =>
+            try
             {
-                string file = keyPair.Key;
-
-                string filePath = Path.Combine(UserConfigStruct.InstallPath, file);
-
-                FileInfo info = new FileInfo(filePath);
-
-                FileStruct remoteData = serverConfig.Files[file];
-                FileStruct localData = null;
-
-                bool lcExist = LocalConfig.Files.TryGetValue(file, out localData);
-
-                if (!lcExist)
-                    localData = new FileStruct();
-
-                bool modifiedSure = !lcExist || !info.Exists || remoteData.Hash != localData.Hash || info.Length != remoteData.Size;
-
-                if (modifiedSure || info.LastWriteTimeUtc.Ticks != localData.LastModified)
+                using (FileStream fs = File.Open(LocalConfigPath + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None))
                 {
-                    if (info.Exists)
-                    {
-                        checkedFiles = true;
-
-                        ConsoleHelper.WriteLine(AnsiColors.LightBlue + "Checking " + AnsiColors.LightGray + file);
-
-                        if (info.Length == remoteData.Size && info.Exists)
-                        {
-                            ulong hash = XXH3Hasher.Hash(filePath);
-
-                            if (hash == remoteData.Hash)
-                            {
-                                keyPair.Value.LastModified = info.LastWriteTimeUtc.Ticks;
-                                keyPair.Value.Size = info.Length;
-                                keyPair.Value.Hash = hash;
-
-                                LocalConfig.Files[keyPair.Key] = keyPair.Value;
-                                return;
-                            }
-                        }
-
-                        //else throw new InvalidDataException("WTF downloaded data doesnt match expected one in " + file);
-                    }
-
-                    filesToFix.Add(keyPair);
+                    Utils.Serialize(fs, LocalConfig);
                 }
-            });
 
-            if (checkedFiles)
-                Console.WriteLine();
-
-            return filesToFix.ToArray();
+                File.Move(LocalConfigPath + ".tmp", LocalConfigPath, overwrite: true);
+            }
+            catch { }
         }
+
+        private static async Task AutoSaveLoopAsync(CancellationToken ct)
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                try
+                {
+                    await Task.Delay(10 * 1000, ct);
+                }
+                catch (TaskCanceledException) { break; }
+
+                if (Interlocked.Exchange(ref ConfigDirty, 0) == 1)
+                {
+                    SaveConfigSnapshot();
+                }
+            }
+        }
+
     }
 }

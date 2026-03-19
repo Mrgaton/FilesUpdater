@@ -12,7 +12,7 @@ namespace FilesUpdaterLib
 {
     public static class Utils
     {
-        public static readonly int ChunkSize = (99 * 1024 * 1024) + ((1024 / 2) * 1024);
+        public static int ChunkSize = (99 * 1024 * 1024) + ((1024 / 2) * 1024);
 
         public static readonly string ExecutablePath = GetExecutablePath();
         public static readonly string CurrentFileName = Path.GetFileNameWithoutExtension(ExecutablePath);
