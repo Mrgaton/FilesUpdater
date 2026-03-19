@@ -1,11 +1,11 @@
-﻿using System;
+﻿using FilesUpdaterLib.Helper;
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Reflection;
-using System.Text;
+using System.Reflection.Metadata;
 using System.Threading;
 using System.Threading.Tasks;
 using static AnsiHelper;
@@ -23,7 +23,6 @@ namespace FilesUpdaterLib
             return string.Concat(filename.Split(Path.GetInvalidFileNameChars()));
         }
 
-        private static int RetryTime = 4;
 
         //private static Random rand = new Random();
         private static void UpdateTitle(long downloaded = 0, long total = 0)
@@ -37,14 +36,14 @@ namespace FilesUpdaterLib
                 Console.Title = UserConfigStruct.ProyectName + "Updater starting";
             }
         }
-        
+
         public static async Task Check()
         {
             //if (!UserConfigStruct.Loaded) Utils.ThrowNullConfig();
 
             UpdateTitle();
 
-            if (!Directory.Exists(LocalConfigFolder)) 
+            if (!Directory.Exists(LocalConfigFolder))
                 Directory.CreateDirectory(LocalConfigFolder);
 
             if (!Directory.Exists(UserConfigStruct.InstallPath))
@@ -69,9 +68,9 @@ namespace FilesUpdaterLib
                 {
                     using (FileStream fs = File.Open(LocalConfigPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
                     {
-                        LocalConfig = Utils.Deserialize(fs);
+                            LocalConfig = Utils.Deserialize(fs);
 
-                        configExist = LocalConfig.Files.Count > 0;
+                            configExist = LocalConfig.Files.Count > 0;
                     }
                 }
             }
@@ -79,12 +78,14 @@ namespace FilesUpdaterLib
             {
                 if (configExist)
                     File.Delete(LocalConfigPath);
+
+                configExist = false;
             }
 
             if (LocalConfig.Files == null)
                 LocalConfig.Files = [];
 
-            Utils.RemoveUnmatchingFiles(UserConfigStruct.InstallPath, config.Files.Select(kvp => kvp.Key));
+            Utils.RemoveUnmatchingFiles(UserConfigStruct.InstallPath, new(config.Files.Select(kvp => kvp.Key)));
             Utils.DeleteEmptyDirectories(UserConfigStruct.InstallPath);
 
             /*if (Utils.RemoveUnmatchingFiles(config.Files.Select(kvp => kvp.Key), UserConfigStruct.InstallPath) > 0)
@@ -101,25 +102,25 @@ namespace FilesUpdaterLib
 #if DEBUG
             int threads = 1;
 #else
-            int threads = Math.Min((Environment.ProcessorCount * 2), (32 * 3));
+            int threads = Math.Min(Environment.ProcessorCount * 2, 32);
 #endif
-           
+
             if (fileCount > 0)
             {
                 long totalToDownload = filesToFix.Sum(f => f.Value.Size);
                 long currentDownloaded = 0;
 
                 UpdateTitle(currentDownloaded, totalToDownload);
-                
+
                 int downloadingIndex = 0;
                 int downloadedIndex = 0;
 
                 //var ftf = filesToFix.AsParallel().AsOrdered().OrderByDescending((f) => f.Value.CompressedSize);
-                var ftf = filesToFix.OrderByDescending(f => f.Value.Size).AsParallel().AsOrdered();
+                var ftf = filesToFix.OrderByDescending(f => f.Value.Size).ToList();
 
                 //Parallel.ForEach(Utils.InterleaveDictionary(filesToFix, Math.Max(filesToFix.Length / Environment.ProcessorCount, 4)), new ParallelOptions { MaxDegreeOfParallelism = threads }, file =>
-                
-                await Parallel.ForEachAsync(ftf, new ParallelOptions { MaxDegreeOfParallelism = threads, CancellationToken = CancellationToken.None }, async (file,ct) =>
+
+                await Parallel.ForEachAsync(ftf, new ParallelOptions { MaxDegreeOfParallelism = threads, CancellationToken = CancellationToken.None }, async (file, ct) =>
                 {
                     string filePath = Path.Combine(UserConfigStruct.InstallPath, file.Key);
 
@@ -130,6 +131,7 @@ namespace FilesUpdaterLib
                         Utils.RemoveOnBoot(tempPath);
                     }
 
+                    int retryTimeSeconds = 4;
                 retry:
 
                     try
@@ -137,7 +139,7 @@ namespace FilesUpdaterLib
                         FileStruct remoteFile = config.Files[file.Key];
                         FileInfo info = new FileInfo(filePath);
 
-                        downloadingIndex++;
+                        Interlocked.Increment(ref downloadingIndex);
 
                         ConsoleHelper.WriteLine(AnsiColors.Yellow + "Fixing " +
                             AnsiColors.LightGray + '[' +
@@ -157,10 +159,11 @@ namespace FilesUpdaterLib
                         };
 
                         LocalConfig.Files[file.Key] = localData;
-                        currentDownloaded += file.Value.Size;
+
+                        Interlocked.Add(ref currentDownloaded, file.Value.Size);
                         UpdateTitle(currentDownloaded, totalToDownload);
 
-                        downloadedIndex++;
+                        Interlocked.Increment(ref downloadedIndex);
 
                         ConsoleHelper.WriteLine(AnsiColors.Green + "Fixed " +
                             AnsiColors.LightGray + '[' +
@@ -170,9 +173,9 @@ namespace FilesUpdaterLib
                     }
                     catch (Exception ex)
                     {
-                        downloadingIndex--;
+                        Interlocked.Decrement(ref downloadingIndex);
 
-                        Console.WriteLine(AnsiColors.Red + "\nSomething went wrong retrying in " + (RetryTime++) + " seconds:");
+                        Console.WriteLine(AnsiColors.Red + "\nSomething went wrong retrying in " + (retryTimeSeconds++) + " seconds:");
 
                         if (ex is AggregateException)
                         {
@@ -190,7 +193,7 @@ namespace FilesUpdaterLib
                             Console.WriteLine(ex.ToString());
                         }
 
-                        await Task.Delay(RetryTime * 1000);
+                        await Task.Delay(retryTimeSeconds * 1000);
                         goto retry;
                     }
                 });
@@ -203,98 +206,16 @@ namespace FilesUpdaterLib
 
             if (!configExist || filesToFix.Length > 0)
             {
-                using (FileStream fs = File.Open(LocalConfigPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None))
+                using (FileStream fs = File.Open(LocalConfigPath + ".tmp", FileMode.OpenOrCreate, FileAccess.Write, FileShare.None))
                 {
                     fs.SetLength(0);
 
                     Utils.Serialize(fs, LocalConfig);
                 }
+
+                File.Move(LocalConfigPath + ".tmp", LocalConfigPath, overwrite: true);
             }
         }
-
-        /*public static KeyValuePair<string, FileStruct>[] GetFilesToFix(ConfigStructure serverConfig)
-        {
-            // Copy to array so we only enumerate once
-            var allFiles = serverConfig.Files.ToArray();
-
-            bool anyChecked = false;
-
-            // Process in parallel via PLINQ
-            var toFix = allFiles
-                .AsParallel()
-                .WithDegreeOfParallelism(Math.Min(Environment.ProcessorCount, 16))
-                .SelectMany(kvp =>
-                {
-                    var list = new List<KeyValuePair<string, FileStruct>>();
-
-                    string fileKey = kvp.Key;
-                    string fullPath = Path.Combine(UserConfigStruct.InstallPath, fileKey);
-
-                    var info = new FileInfo(fullPath);
-
-                    serverConfig.Files.TryGetValue(fileKey, out var remoteData);
-                    LocalConfig.Files.TryGetValue(fileKey, out var localData);
-                    localData ??= new FileStruct();
-
-                    bool needsHashCheck =
-                        !info.Exists ||
-                        remoteData.Hash != localData.Hash ||
-                        info.Length != remoteData.Size ||
-                        info.LastWriteTimeUtc.Ticks != localData.LastModified;
-
-                    if (needsHashCheck)
-                    {
-                        anyChecked = true;
-
-                        ConsoleHelper.WriteLine(AnsiColors.LightBlue, "Checking ", AnsiColors.LightGray, fileKey);
-
-                        if (info.Exists)
-                        {
-                            uint hash = Hasher.Hash(fullPath);
-
-                            if (hash == remoteData.Hash)
-                            {
-                                // If size mismatch, truncate or pad locally
-                                if (info.Length != remoteData.Size)
-                                {
-                                    if (info.Length > remoteData.Size)
-                                        File.Delete(fullPath);
-                                    else
-                                        using (var fs = File.OpenWrite(fullPath))
-                                            fs.SetLength(remoteData.Size);
-
-                                    info.Refresh();
-                                }
-
-                                // Update local record
-                                var updated = new FileStruct
-                                {
-                                    Hash = hash,
-                                    Size = info.Length,
-                                    LastModified = info.LastWriteTimeUtc.Ticks
-                                };
-
-                                LocalConfig.Files[fileKey] = updated;
-
-                                return list; // this file is up-to-date now
-                            }
-                        }
-
-                        // If we get here, file really needs fixing
-                        list.Add(kvp);
-                    }
-
-                    return list;
-                })
-                .ToArray();
-
-            if (anyChecked)
-                Console.WriteLine();
-
-            return toFix;
-        }*/
-
-
         public static KeyValuePair<string, FileStruct>[] GetFilesToFix(ConfigStructure serverConfig)
         {
             ConcurrentBag<KeyValuePair<string, FileStruct>> filesToFix = [];
@@ -305,9 +226,9 @@ namespace FilesUpdaterLib
             //Console.WriteLine(JsonConvert.SerializeObject(serverConfig));
 #endif
 
-            var files = serverConfig.Files.ToArray();
+            var serverFiles = serverConfig.Files.ToArray();
 
-            Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = Math.Min(Environment.ProcessorCount, 16) }, keyPair =>
+            Parallel.ForEach(serverFiles, new ParallelOptions { MaxDegreeOfParallelism = Math.Min(Environment.ProcessorCount, 16) }, keyPair =>
             {
                 string file = keyPair.Key;
 
@@ -333,34 +254,21 @@ namespace FilesUpdaterLib
 
                         ConsoleHelper.WriteLine(AnsiColors.LightBlue + "Checking " + AnsiColors.LightGray + file);
 
-                        uint hash = Hasher.Hash(filePath);
-
-                        if (hash == remoteData.Hash)
+                        if (info.Length == remoteData.Size && info.Exists)
                         {
-                            if (info.Length != remoteData.Size)
+                            ulong hash = XXH3Hasher.Hash(filePath);
+
+                            if (hash == remoteData.Hash)
                             {
-                                if (info.Length > remoteData.Size)
-                                {
-                                    File.Delete(filePath);
-                                }
-                                else
-                                {
-                                    using (FileStream fs = File.OpenWrite(filePath))
-                                    {
-                                        fs.SetLength(remoteData.Size);
-                                    }
+                                keyPair.Value.LastModified = info.LastWriteTimeUtc.Ticks;
+                                keyPair.Value.Size = info.Length;
+                                keyPair.Value.Hash = hash;
 
-                                    info.Refresh();
-                                }
+                                LocalConfig.Files[keyPair.Key] = keyPair.Value;
+                                return;
                             }
-
-                            keyPair.Value.LastModified = info.LastWriteTimeUtc.Ticks;
-                            keyPair.Value.Size = info.Length;
-                            keyPair.Value.Hash = hash;
-
-                            LocalConfig.Files[keyPair.Key] = keyPair.Value;
-                            return;
                         }
+
                         //else throw new InvalidDataException("WTF downloaded data doesnt match expected one in " + file);
                     }
 

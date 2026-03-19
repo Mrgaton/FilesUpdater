@@ -16,7 +16,7 @@ namespace FilesUpdaterLib
 
         public static string UpdaterFile;
 
-        public static bool RemoveEmptyDirs  = true;
+        public static bool RemoveEmptyDirs = true;
 
         public static string InstallPath;
 
@@ -51,7 +51,7 @@ namespace FilesUpdaterLib
                 InstallPath = Environment.ExpandEnvironmentVariables(reader.GetValue("InstallPath"));
 
                 ExcludedExtensions = new(ParseArray(reader.GetValue("ExcludedExtensions").ToLower()).Union(Utils.StaticExcludedExtensions), StringComparer.OrdinalIgnoreCase);
-                
+
                 ExcludedFiles = new((ParseArray(reader.GetValue("ExcludedFiles").ToLower()).Union(Utils.StaticExcludedFiles)), StringComparer.OrdinalIgnoreCase);
                 ExcludedDirectories = new((ParseArray(reader.GetValue("ExcludedDirectories").ToLower()).Union(Utils.StaticExcludedDirectories)), StringComparer.OrdinalIgnoreCase);
 
@@ -63,7 +63,7 @@ namespace FilesUpdaterLib
                 bool.TryParse(reader.GetValue("HighCompression"), out HighCompression);
                 bool.TryParse(reader.GetValue("Shortcut"), out Shortcut);
                 bool.TryParse(reader.GetValue("SpecialExec"), out SpecialExec);
-        
+
                 //config.ExcludedExtensions=ParseArray(ReadIni("ExcludedExtensions", file));
 
                 Loaded = true;
@@ -76,7 +76,7 @@ namespace FilesUpdaterLib
 
         //private static string[] CleanPaths(IEnumerable<string> arr) => arr.Select(f => f.Replace('/', '\\').Trim('\\').ToLower()).ToArray(); // .Concat((Compiler.UserConfig ?? FilesChecker.UserConfig).ExcludedFiles)
 
-        private static string[] ParseArray(string b) => 
+        private static string[] ParseArray(string b) =>
             b.Split(';').Select(e => e.Replace('/', '\\').Trim('\"', ' ')).Where(e => e != "").ToArray();
     }
 }

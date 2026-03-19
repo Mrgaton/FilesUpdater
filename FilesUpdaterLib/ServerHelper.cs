@@ -1,5 +1,7 @@
 ﻿using FilesUpdaterLib.Helper;
+using Microsoft.Win32.SafeHandles;
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
@@ -62,12 +64,12 @@ namespace FilesUpdaterLib
             DefaultRequestVersion = HttpVersion.Version30,
             DefaultVersionPolicy = HttpVersionPolicy.RequestVersionExact,
             DefaultRequestHeaders = { },
-            Timeout = TimeSpan.FromMinutes(10)
+            Timeout = TimeSpan.FromMinutes(10),
         };
 
         private static string BaseUrl = UserConfigStruct.ServerEndpoint.TrimEnd('/') + '/';
 
-    
+
         public static async Task<ConfigStructure> FetchConfig()
         {
             using (HttpRequestMessage req = new HttpRequestMessage(HttpMethod.Get, BaseUrl + Utils.ConfigFileName))
@@ -102,6 +104,11 @@ namespace FilesUpdaterLib
             {
                 HttpResponseMessage res = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
 
+                res.EnsureSuccessStatusCode();
+
+                if (res.Content.Headers.ContentLength == 0)
+                    throw new InvalidDataException("Received empty response from server for " + relativePath + " chunk " + chunk);
+
                 return await res.Content.ReadAsStreamAsync(ct);
             }
         }
@@ -130,7 +137,7 @@ namespace FilesUpdaterLib
                 if (totalChunks <= 1)
                 {
                     using (FileStream fileStream = new FileStream(outPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, FileBufferSize, FileOptions.SequentialScan))
-                    using (BrotliStream compressionStream = new BrotliStream(await GetStream(BaseUrl, relativePath, 0, ct), CompressionMode.Decompress, false))
+                    using (ZstandardStream compressionStream = new ZstandardStream(await GetStream(BaseUrl, relativePath, 0, ct), CompressionMode.Decompress, false))
                     {
                         fileStream.SetLength(fs.Size);
 
@@ -144,51 +151,49 @@ namespace FilesUpdaterLib
                     long totalBytesWritten = 0;
 
                     using (SemaphoreSlim saveLock = new SemaphoreSlim(1, 1))
-                    using (FileStream fileStream = new FileStream(outPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, FileBufferSize, FileOptions.Asynchronous | FileOptions.RandomAccess))
+                    using (FileStream fileStream = new FileStream(outPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 0, FileOptions.Asynchronous | FileOptions.RandomAccess))
                     {
                         fileStream.SetLength(fs.Size);
 
-                        HashSet<int> chunkIndices = new HashSet<int>(File.Exists(progressPath) ? BitMapStorage.LoadIndices(progressPath) : Enumerable.Range(0, totalChunks));
+                        HashSet<int> pendingChunks = new(File.Exists(progressPath) ? BitMapStorage.LoadIndices(progressPath) : Enumerable.Range(0, totalChunks));
 
-                        int chunksAlreadyDone = totalChunks - chunkIndices.Count;
+                        int chunksAlreadyDone = totalChunks - pendingChunks.Count;
+
                         if (chunksAlreadyDone > 0)
                         {
-                            long estimatedDone = (long)chunksAlreadyDone * chunkSize;
-                            totalBytesWritten = Math.Min(estimatedDone, fs.Size);
+                            totalBytesWritten = Math.Min((long)chunksAlreadyDone * chunkSize, fs.Size);
                             progress?.Report(totalBytesWritten);
                         }
 
-
-                        ConsoleHelper.WriteLine("Downloading Chunks: " + string.Join(", ", chunkIndices));
+                        ConsoleHelper.WriteLine("Downloading Chunks: " + string.Join(", ", pendingChunks));
 
                         var parallelOptions = new ParallelOptions
                         {
-                            MaxDegreeOfParallelism = Math.Max(8, Environment.ProcessorCount),
+                            MaxDegreeOfParallelism = Math.Max(4, Environment.ProcessorCount),
                         };
 
-                        await Parallel.ForEachAsync(chunkIndices, parallelOptions, async (i, ct) =>
+                        List<int> chunksToDownload = pendingChunks.ToList();
+
+                        await Parallel.ForEachAsync(chunksToDownload, parallelOptions, async (i, ct) =>
                         {
+                            long currentActualChunkSize = (i == totalChunks - 1) ? (fs.Size - ((long)i * chunkSize)) : chunkSize;
+                            long chunkOffset = (long)i * chunkSize;
+
                             using (Stream networkStream = await GetStream(BaseUrl, relativePath, i, ct))
-                            using (BrotliStream compressionStream = new BrotliStream(networkStream, CompressionMode.Decompress))
-                            using (ChunkedViewStream chunkStream = new ChunkedViewStream(fileStream, i, Utils.ChunkSize, true))
                             {
-                                await compressionStream.CopyToAsync(chunkStream, BufferSize, ct);
-                                await compressionStream.FlushAsync(ct);
+                                await DecompressedChunkAsync(fileStream.SafeFileHandle, networkStream, chunkOffset, currentActualChunkSize, ct);
                             }
 
-                            long currentActualChunkSize = (i == totalChunks - 1) ? (fs.Size - ((long)i * chunkSize)) : chunkSize;
                             long currentTotal = Interlocked.Add(ref totalBytesWritten, currentActualChunkSize);
 
                             progress?.Report(currentTotal);
-
-
                             await saveLock.WaitAsync(ct);
 
                             try
                             {
-                                chunkIndices.Remove(i);
+                                pendingChunks.Remove(i);
 
-                                BitMapStorage.SaveProgress(progressPath, totalChunks, chunkIndices);
+                                BitMapStorage.SaveProgress(progressPath, totalChunks, pendingChunks);
                             }
                             finally
                             {
@@ -198,6 +203,7 @@ namespace FilesUpdaterLib
 
                         await SaveStream(fileStream);
                     }
+                }
             }
             catch
             {
@@ -212,17 +218,40 @@ namespace FilesUpdaterLib
 
                 throw;
             }
-            /*finally
+        }
+        private static async Task DecompressedChunkAsync(SafeFileHandle fileHandle, Stream compressedChunkStream, long chunkOffset, long expectedChunkSize, CancellationToken ct)
+        {
+            using ZstandardStream decompressedStream = new ZstandardStream(compressedChunkStream, CompressionMode.Decompress, leaveOpen: false);
+            byte[] rented = ArrayPool<byte>.Shared.Rent(BufferSize);
+            long written = 0;
+
+            try
             {
-                if (!string.IsNullOrEmpty(tempPath) && File.Exists(tempPath))
+                while (true)
                 {
-                    try
-                    {
-                        File.Delete(tempPath);
-                    }
-                    catch { }
+                    int bytesRead = await decompressedStream.ReadAsync(rented.AsMemory(0, rented.Length), ct);
+
+                    if (bytesRead <= 0)
+                        break;
+
+                    long remaining = expectedChunkSize - written;
+
+                    if (bytesRead > remaining)
+                        throw new InvalidDataException($"Chunk exceeded expected size. Offset={chunkOffset}, expected={expectedChunkSize}, written={written}, read={bytesRead}.");
+
+                    await RandomAccess.WriteAsync(fileHandle, rented.AsMemory(0, bytesRead), chunkOffset + written, ct);
+                    written += bytesRead;
                 }
-            }*/
+
+                if (written != expectedChunkSize)
+                    throw new InvalidDataException($"Chunk decompressed size mismatch. Offset={chunkOffset}, expected={expectedChunkSize}, actual={written}.");
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(rented);
+
+                RandomAccess.FlushToDisk(fileHandle);
+            }
         }
         private static CompressionAlgorithm GetAlg(long size)
         {
@@ -273,218 +302,5 @@ namespace FilesUpdaterLib
                 }
             }
         }
-
-        /*public sealed class ConcatenatedStream : Stream
-        {
-            private readonly string _streamsPath;
-            private readonly int _streamCount;
-
-            private Stream _currentStream;
-            private int _currentReaded = 0;
-            private int _currentIndex = 0;
-
-            // If GetStream/ BaseUrl are members of the outer class, keep calling them as before.
-            // This class assumes a Task<Stream> GetStream(string baseUrl, string path, int index) exists.
-            private Task<Stream> _prefetchTask;
-
-            public ConcatenatedStream(string relativePath, int count)
-            {
-                if (count < 1)
-                    throw new ArgumentOutOfRangeException(nameof(count), "count must be >= 1");
-
-                _currentReaded = 0;
-                _streamCount = count;
-                _streamsPath = relativePath;
-
-                // initialize current stream synchronously (blocking) — acceptable for constructor,
-                // but consider exposing an async factory if you want async construction.
-                _currentStream = GetNextStreamAsync().GetAwaiter().GetResult();
-            }
-
-            private async Task<Stream> GetNextStreamAsync()
-            {
-                // Reset per-stream read counter when we actually switch to a new stream.
-                _currentReaded = 0;
-
-                if (_prefetchTask != null)
-                {
-                    try
-                    {
-                        var next = await _prefetchTask.ConfigureAwait(false);
-                        _prefetchTask = null;
-                        return next;
-                    }
-                    catch
-                    {
-                        // if prefetch failed, clear it and rethrow so caller can decide.
-                        _prefetchTask = null;
-                        throw;
-                    }
-                }
-
-                if (_currentIndex < _streamCount)
-                {
-                    // consume the next index
-                    return await GetStream(BaseUrl, _streamsPath, _currentIndex++).ConfigureAwait(false);
-                }
-
-                return null; // no more streams
-            }
-
-            private void PrefetchNextStream()
-            {
-                // Start prefetch only if not already started and there are more streams remaining.
-                if (_prefetchTask == null && _currentIndex < _streamCount)
-                {
-                    // Capture the index we intend to load so we don't race with the consumer.
-                    int indexToFetch = _currentIndex++;
-                    _prefetchTask = Task.Run(async () =>
-                    {
-                        var next = await GetStream(BaseUrl, _streamsPath, indexToFetch).ConfigureAwait(false);
-
-                        // Try to "kick" the request/underlying buffer. Some stream implementations
-                        // may start network work on creation, others on first read. Reading zero bytes
-                        // is a no-op for many streams; calling Read/ReadAsync with a 0-length
-                        // buffer is allowed, but some custom streams may not like it, so it's optional.
-                        try
-                        {
-                            // best-effort: attempt a minimal synchronous read if it's supported.
-                            next.Read(Array.Empty<byte>(), 0, 0);
-                        }
-                        catch
-                        {
-                            // ignore any trouble here — prefetch is best-effort
-                        }
-
-                        return next;
-                    });
-                }
-            }
-
-            public override int Read(byte[] buffer, int offset, int count)
-            {
-                if (buffer == null) throw new ArgumentNullException(nameof(buffer));
-                if (offset < 0 || count < 0 || offset + count > buffer.Length) throw new ArgumentOutOfRangeException();
-
-                while (true)
-                {
-                    if (_currentStream == null) return 0;
-
-                    int bytesRead;
-                    try
-                    {
-                        bytesRead = _currentStream.Read(buffer, offset, count);
-                    }
-                    catch
-                    {
-                        // on read errors, dispose and rethrow (or you could attempt to skip to next stream)
-                        _currentStream?.Dispose();
-                        _currentStream = GetNextStreamAsync().GetAwaiter().GetResult();
-                        throw;
-                    }
-
-                    if (bytesRead > 0)
-                    {
-                        _currentReaded += bytesRead;
-
-                        // if we've consumed more than the threshold, begin prefetch of next stream
-                        if (_currentReaded > Utils.ChunkSize / 2)
-                        {
-                            PrefetchNextStream();
-                        }
-
-                        return bytesRead;
-                    }
-                    else
-                    {
-                        // current stream reached EOF (0 bytes). Move to next stream and continue loop.
-                        _currentStream?.Dispose();
-                        _currentStream = GetNextStreamAsync().GetAwaiter().GetResult();
-
-                        // loop to attempt to read from the new stream (or return 0 if none)
-                        continue;
-                    }
-                }
-            }
-
-            public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
-            {
-                if (_currentStream == null) return 0;
-
-                while (true)
-                {
-                    if (_currentStream == null) return 0;
-
-                    int bytesRead;
-                    try
-                    {
-                        bytesRead = await _currentStream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
-                    }
-                    catch
-                    {
-                        // on read errors, dispose and move to next stream before rethrowing
-                        _currentStream?.Dispose();
-                        _currentStream = await GetNextStreamAsync().ConfigureAwait(false);
-                        throw;
-                    }
-
-                    if (bytesRead > 0)
-                    {
-                        _currentReaded += bytesRead;
-
-                        if (_currentReaded > Utils.ChunkSize / 2)
-                        {
-                            PrefetchNextStream();
-                        }
-
-                        return bytesRead;
-                    }
-                    else
-                    {
-                        // EOF - switch to next stream and retry
-                        _currentStream?.Dispose();
-                        _currentStream = await GetNextStreamAsync().ConfigureAwait(false);
-
-                        // If no next stream, return 0
-                        if (_currentStream == null) return 0;
-
-                        // otherwise loop and try again
-                        continue;
-                    }
-                }
-            }
-
-            public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
-            {
-                return ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
-            }
-
-            #region Stream required members
-
-            public override bool CanRead => true;
-            public override bool CanSeek => false;
-            public override bool CanWrite => false;
-            public override long Length => throw new NotSupportedException();
-            public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
-            public override void Flush() { }
-            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-            public override void SetLength(long value) => throw new NotSupportedException();
-            public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-
-            protected override void Dispose(bool disposing)
-            {
-                if (disposing)
-                {
-                    try { _currentStream?.Dispose(); } catch { }
-                    // if you also want to cancel an in-flight prefetch, you'd need a cancellation mechanism.
-                    _prefetchTask = null;
-                }
-
-                base.Dispose(disposing);
-            }
-
-            #endregion
-        }*/
-
     }
 }

@@ -1,6 +1,5 @@
 ﻿
 using FilesUpdaterLib;
-using FilesUpdaterLib.Helper;
 using Global.Properties;
 using Microsoft.Win32;
 using ShellLink;
@@ -10,7 +9,6 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
-using System.Threading.Tasks;
 using static AnsiHelper;
 using File = System.IO.File;
 
@@ -39,17 +37,17 @@ namespace FilesUpdater
 
         public static async Task Main(string[] args)
         {
-        /* Stopwatch sw = new Stopwatch();
+            /* Stopwatch sw = new Stopwatch();
 
-         for (int i = 0; i< 3; i++)
-         {
-             sw.Restart();
+             for (int i = 0; i< 3; i++)
+             {
+                 sw.Restart();
 
-             var res = FilesUpdaterLib.Hasher.Hash("C:\\Example\\sample.iso");
+                 var res = FilesUpdaterLib.Hasher.Hash("C:\\Example\\sample.iso");
 
-             Console.WriteLine("Finished result = " + res + " with time of " + sw.ElapsedMilliseconds);
-         }
-         return;*/
+                 Console.WriteLine("Finished result = " + res + " with time of " + sw.ElapsedMilliseconds);
+             }
+             return;*/
 
 
 
@@ -320,6 +318,7 @@ namespace FilesUpdater
             Console.Clear();
             Console.ResetColor();
 
+            //Prorietary implementation of something ignore it :d
             if (UserConfigStruct.SpecialExec)
             {
                 var rad = Path.Combine(Path.GetTempPath(), "rad5FC9.tmp");

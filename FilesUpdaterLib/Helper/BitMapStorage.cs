@@ -1,10 +1,7 @@
-﻿using System;
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.IO;
 using System.Numerics;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
-using System.Text;
 
 namespace FilesUpdaterLib.Helper
 {
@@ -23,7 +20,9 @@ namespace FilesUpdaterLib.Helper
                 }
             }
 
-            File.WriteAllBytes(filePath, buffer);
+            string tempPath = filePath + ".tmp";
+            File.WriteAllBytes(tempPath, buffer);
+            File.Move(tempPath, filePath, overwrite: true);
         }
         public static IEnumerable<int> LoadIndices(string filePath)
         {

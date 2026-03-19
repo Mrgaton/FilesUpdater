@@ -78,7 +78,7 @@ namespace FilesUpdaterLib.Helper
 
         public override void Write(byte[] buffer, int offset, int count)
         {
-            if (_localPos >= _chunkSize) 
+            if (_localPos >= _chunkSize)
                 throw new IOException("Cannot write past the end of the chunk.");
 
             // Don't write past the end of the chunk

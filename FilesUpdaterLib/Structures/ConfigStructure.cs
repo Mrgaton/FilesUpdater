@@ -15,7 +15,7 @@ namespace FilesUpdaterLib
         [JsonProperty("r")]
         public int Revision { get; set; }*/
 
-        public const byte Version = 0;
+        public const byte Version = 1;
         public int ChunkSize { get; set; }
         public ConcurrentDictionary<string, FileStruct> Files { get; set; }
 
@@ -49,28 +49,7 @@ namespace FilesUpdaterLib
             });
         }
 
-        public static ConfigStructure Decode(BinaryReader br)
-        {
-            var config = new ConfigStructure();
 
-            /*byte v = br.ReadByte();
-            if (v != Version)
-            {
-                throw new InvalidDataException("Unsupported config version (" + v + ") expected (" + Version + ")");
-            }*/
-
-            config.ChunkSize = br.ReadInt32();
-            config.Files = new();
-
-            Flatten(DecodeNest(br), "", config.Files);
-
-            /*foreach(var e in config.Files)
-            {
-                Console.WriteLine(e.Key);
-            }*/
-
-            return config;
-        }
 
         private static void Flatten(Dictionary<string, object> nested, string currentPath, ConcurrentDictionary<string, FileStruct> flat)
         {
@@ -94,6 +73,73 @@ namespace FilesUpdaterLib
         private const byte FileFlag = 1;
         private const byte EndFlag = 0;
 
+        /*public void wr(Dictionary<string, object> ob, string parent = "")
+        {
+            foreach(var e  in ob)
+            {
+                Console.WriteLine(parent + "\\"+ e.Key + ", " + (e.Value?.GetType()));
+
+                if (e.Value is IDictionary)
+                {
+                    wr((Dictionary<string,object>)e.Value, parent + "\\"+ e.Key);
+                }
+            }
+        }*/
+        public static ConfigStructure Decode(BinaryReader br)
+        {
+            var config = new ConfigStructure();
+
+            byte v = br.ReadByte();
+
+            if (v != Version)
+            {
+                throw new InvalidDataException("Unsupported config version (" + v + ") expected (" + Version + ")");
+            }
+
+            config.ChunkSize = br.ReadInt32();
+            config.Files = new();
+
+            Flatten(DecodeNest(br), "", config.Files);
+
+            /*foreach(var e in config.Files)
+            {
+                Console.WriteLine(e.Key);
+            }*/
+
+            return config;
+        }
+        public void Encode(BinaryWriter bw)
+        {
+            bw.Write((byte)Version);
+            bw.Write(this.ChunkSize);
+
+            var we = BuildNestedCollection(new(this.Files));
+
+            //wr(we);
+
+            EncodeNest(bw, we);
+        }
+
+        private void EncodeNest(BinaryWriter bw, Dictionary<string, object> d)
+        {
+            foreach (var e in d.OrderByDescending(e => e.Key.ToLower()))
+            {
+                if (e.Value is IDictionary)
+                {
+                    bw.Write(NestedFlag);
+                    bw.Write(e.Key);
+                    EncodeNest(bw, (Dictionary<string, object>)e.Value);
+                }
+                else
+                {
+                    bw.Write(FileFlag);
+                    bw.Write(e.Key);
+                    ((FileStruct)e.Value).Encode(bw);
+                }
+            }
+
+            bw.Write(EndFlag);
+        }
         private static Dictionary<string, object> DecodeNest(BinaryReader br)
         {
             //ushort count = br.ReadUInt16();
@@ -124,56 +170,11 @@ namespace FilesUpdaterLib
             return dict;
         }
 
-        /*public void wr(Dictionary<string, object> ob, string parent = "")
-        {
-            foreach(var e  in ob)
-            {
-                Console.WriteLine(parent + "\\"+ e.Key + ", " + (e.Value?.GetType()));
-
-                if (e.Value is IDictionary)
-                {
-                    wr((Dictionary<string,object>)e.Value, parent + "\\"+ e.Key);
-                }
-            }
-        }*/
-
-        public void Encode(BinaryWriter bw)
-        {
-            //bw.Write(Version);
-            bw.Write(this.ChunkSize);
-
-            var we = BuildNestedCollection(new(this.Files));
-
-            //wr(we);
-
-            EncodeNest(bw, we);
-        }
-
-        private void EncodeNest(BinaryWriter bw, Dictionary<string, object> d)
-        {
-            foreach (var e in d.OrderByDescending(e => e.Key.ToLower()))
-            {
-                if (e.Value is IDictionary)
-                {
-                    bw.Write(NestedFlag);
-                    bw.Write(e.Key);
-                    EncodeNest(bw, (Dictionary<string, object>)e.Value);
-                }
-                else
-                {
-                    bw.Write(FileFlag);
-                    bw.Write(e.Key);
-                    ((FileStruct)e.Value).Encode(bw);
-                }
-            }
-
-            bw.Write(EndFlag);
-        }
     }
 
     public class FileStruct
     {
-        public uint Hash { get; set; }
+        public ulong Hash { get; set; }
         public long Size { get; set; }
         //public long CompressedSize { get; set; }
         public long? LastModified { get; set; }
@@ -181,7 +182,7 @@ namespace FilesUpdaterLib
         {
             var fs = new FileStruct();
 
-            fs.Hash = br.ReadUInt32();
+            fs.Hash = br.ReadUInt64();
             fs.Size = br.ReadInt64();
             //fs.CompressedSize = br.ReadInt64();
 
