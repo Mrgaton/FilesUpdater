@@ -8,6 +8,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading;
 using System.Threading.Tasks;
@@ -18,11 +19,71 @@ namespace FilesUpdaterLib
 {
     public static class ServerHelper
     {
-        private static HttpClient client = new HttpClient(new HttpClientHandler()
+        public static HttpClient client = new HttpClient(new SocketsHttpHandler()
+        {
+            PooledConnectionLifetime = TimeSpan.FromMinutes(15),
+            PooledConnectionIdleTimeout = TimeSpan.FromMinutes(2),
+            MaxConnectionsPerServer = 256,
+
+
+            AutomaticDecompression = DecompressionMethods.None,
+            AllowAutoRedirect = true,
+            SslOptions = new() {
+                EnabledSslProtocols = SslProtocols.Tls13,
+                AllowTlsResume = true,
+                EncryptionPolicy = System.Net.Security.EncryptionPolicy.RequireEncryption,
+                RemoteCertificateValidationCallback = (sender, cert, chain, sslPolicyErrors) =>
+               {
+                   using var certificate = new X509Certificate2(cert);
+
+                   var valid = sslPolicyErrors == System.Net.Security.SslPolicyErrors.None && certificate.Verify();
+
+                   if (!valid)
+                   {
+                       Console.WriteLine();
+                       Console.WriteLine(AnsiColors.BrightRed + "=== Wrong Certificate Information ===" + AnsiColors.LightRed);
+                       Console.WriteLine($"Subject: {certificate.Subject}");
+                       Console.WriteLine($"Issuer: {certificate.Issuer}");
+                       Console.WriteLine($"Serial Number: {certificate.SerialNumber}");
+                       Console.WriteLine($"Thumbprint: {certificate.Thumbprint}");
+                       Console.WriteLine($"Not Before: {certificate.NotBefore}");
+                       Console.WriteLine($"Not After: {certificate.NotAfter}");
+                       Console.WriteLine($"Friendly Name: {certificate.FriendlyName}");
+                       Console.WriteLine($"Version: {certificate.Version}");
+                   }
+
+                   return valid;
+               }
+            },
+
+            EnableMultipleHttp3Connections = true,
+            EnableMultipleHttp2Connections = true,
+
+            MaxAutomaticRedirections = 2,
+
+            UseProxy = false,
+            UseCookies = false,
+
+            MeterFactory = null,
+            //CookieContainer = null,
+            DefaultProxyCredentials = null,
+            PreAuthenticate = false,
+            Proxy = null,
+            Credentials = null,
+            CookieContainer = null
+        })
+        {
+            DefaultRequestVersion = HttpVersion.Version20,
+            DefaultVersionPolicy = HttpVersionPolicy.RequestVersionExact,
+            DefaultRequestHeaders = { },
+            Timeout = TimeSpan.FromMinutes(10),
+        };
+
+        /*public static HttpClient client = new HttpClient(new HttpClientHandler()
         {
             AutomaticDecompression = DecompressionMethods.None,
             AllowAutoRedirect = true,
-            SslProtocols = System.Security.Authentication.SslProtocols.Tls13 | System.Security.Authentication.SslProtocols.Tls12,
+            SslProtocols = System.Security.Authentication.SslProtocols.Tls13,
             MaxAutomaticRedirections = 2,
             ServerCertificateCustomValidationCallback = (sender, cert, chain, sslPolicyErrors) =>
             {
@@ -65,9 +126,9 @@ namespace FilesUpdaterLib
             DefaultVersionPolicy = HttpVersionPolicy.RequestVersionExact,
             DefaultRequestHeaders = { },
             Timeout = TimeSpan.FromMinutes(10),
-        };
+        };*/
 
-        private static string BaseUrl = UserConfigStruct.ServerEndpoint.TrimEnd('/') + '/';
+        private static string BaseUrl = UserConfigLoader.UserConfig.ServerEndpoint.TrimEnd('/') + '/';
 
 
         public static async Task<ConfigStructure> FetchConfig()
@@ -79,12 +140,12 @@ namespace FilesUpdaterLib
 #if DEBUG
                     byte[] data = await res.Content.ReadAsByteArrayAsync();
 
-                    Console.WriteLine('\n' + AnsiColors.Pink + System.Text.Encoding.UTF8.GetString(data) + '\n');
-                    Console.WriteLine('\n' + AnsiColors.Pink + System.Text.Encoding.UTF8.GetString(ByteArrayExtensions.Decompress(data)) + '\n');
+                    ConsoleHelper.WriteLine('\n' + AnsiColors.Pink + System.Text.Encoding.UTF8.GetString(data) + '\n');
+                    ConsoleHelper.WriteLine('\n' + AnsiColors.Pink + System.Text.Encoding.UTF8.GetString(ByteArrayExtensions.Decompress(data)) + '\n');
 
-                    Console.WriteLine(AnsiColors.Pink + "Compressed: " + AnsiColors.Silver + data.Length);
-                    Console.WriteLine(AnsiColors.Pink + "ReCompressed: " + AnsiColors.Silver + ByteArrayExtensions.Compress(data).Length);
-                    Console.WriteLine(AnsiColors.Pink + "DeCompressed: " + AnsiColors.Silver + ByteArrayExtensions.Decompress(data).Length);
+                    ConsoleHelper.WriteLine($"{AnsiColors.Pink}Compressed{AnsiColors.DarkGray}:{AnsiColors.Silver} " +  + data.Length);
+                    ConsoleHelper.WriteLine($"{AnsiColors.Pink}ReCompressed{AnsiColors.DarkGray}:{AnsiColors.Silver} " + ByteArrayExtensions.Compress(data).Length);
+                    ConsoleHelper.WriteLine($"{AnsiColors.Pink}DeCompressed{AnsiColors.DarkGray}:{AnsiColors.Silver} " + ByteArrayExtensions.Decompress(data).Length);
 #endif
 
                     if (res.StatusCode != HttpStatusCode.OK)
@@ -112,12 +173,7 @@ namespace FilesUpdaterLib
                 return await res.Content.ReadAsStreamAsync(ct);
             }
         }
-        private static async Task SaveStream(FileStream fileStream)
-        {
-            await fileStream.FlushAsync();
-
-            WOFCompressFile(fileStream.SafeFileHandle.DangerousGetHandle(), GetAlg(fileStream.Length));
-        }
+     
 
         private const int BufferSize = 81920 * 4;
         private const int FileBufferSize = 8 * 1024 * 1024;
@@ -137,21 +193,21 @@ namespace FilesUpdaterLib
                 if (totalChunks <= 1)
                 {
                     using (FileStream fileStream = new FileStream(outPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, FileBufferSize, FileOptions.SequentialScan))
+                    //using (MemoryStream fileStream = new MemoryStream())
                     using (ZstandardStream compressionStream = new ZstandardStream(await GetStream(BaseUrl, relativePath, 0, ct), CompressionMode.Decompress, false))
                     {
                         fileStream.SetLength(fs.Size);
 
                         await compressionStream.CopyToAsync(fileStream, BufferSize, ct);
                         progress?.Report(fs.Size);
-                        await SaveStream(fileStream);
+                        //await SaveStream(fileStream);
                     }
                 }
                 else
                 {
-                    long totalBytesWritten = 0;
-
                     using (SemaphoreSlim saveLock = new SemaphoreSlim(1, 1))
                     using (FileStream fileStream = new FileStream(outPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 0, FileOptions.Asynchronous | FileOptions.RandomAccess))
+                    //using (MemoryStream fileStream = new MemoryStream())
                     {
                         fileStream.SetLength(fs.Size);
 
@@ -161,32 +217,33 @@ namespace FilesUpdaterLib
 
                         if (chunksAlreadyDone > 0)
                         {
-                            totalBytesWritten = Math.Min((long)chunksAlreadyDone * chunkSize, fs.Size);
-                            progress?.Report(totalBytesWritten);
+                            progress?.Report(Math.Min((long)chunksAlreadyDone * chunkSize, fs.Size));
                         }
 
-                        ConsoleHelper.WriteLine("Downloading Chunks: " + string.Join(", ", pendingChunks));
+#if DEBUG
+                        ConsoleHelper.WriteLine($"{AnsiColors.DarkPurple}Downloading Chunks{AnsiColors.DarkGray}: {AnsiColors.White}" + string.Join($"{AnsiColors.DarkGray}, {AnsiColors.White}", pendingChunks));
+#endif
 
                         var parallelOptions = new ParallelOptions
                         {
-                            MaxDegreeOfParallelism = Math.Max(4, Environment.ProcessorCount),
+                            MaxDegreeOfParallelism = Math.Max(6, Environment.ProcessorCount),
                         };
 
                         List<int> chunksToDownload = pendingChunks.ToList();
 
                         await Parallel.ForEachAsync(chunksToDownload, parallelOptions, async (i, ct) =>
                         {
-                            long currentActualChunkSize = (i == totalChunks - 1) ? (fs.Size - ((long)i * chunkSize)) : chunkSize;
+                            long currentActualChunkSize = (i == totalChunks - 1) ? (fs.Size - ((long)i * chunkSize)) : chunkSize; //If last chunk get last chunk size if not return chunk size
                             long chunkOffset = (long)i * chunkSize;
 
                             using (Stream networkStream = await GetStream(BaseUrl, relativePath, i, ct))
                             {
+                                //await networkStream.CopyToAsync(fileStream);
                                 await DecompressedChunkAsync(fileStream.SafeFileHandle, networkStream, chunkOffset, currentActualChunkSize, ct);
                             }
 
-                            long currentTotal = Interlocked.Add(ref totalBytesWritten, currentActualChunkSize);
+                            progress?.Report(currentActualChunkSize);
 
-                            progress?.Report(currentTotal);
                             await saveLock.WaitAsync(ct);
 
                             try
@@ -201,7 +258,7 @@ namespace FilesUpdaterLib
                             }
                         });
 
-                        await SaveStream(fileStream);
+                        //await SaveStream(fileStream);
                     }
                 }
             }
@@ -253,54 +310,64 @@ namespace FilesUpdaterLib
                 RandomAccess.FlushToDisk(fileHandle);
             }
         }
-        private static CompressionAlgorithm GetAlg(long size)
-        {
-            if (UserConfigStruct.HighCompression)
-            {
-                if (size < 20 * 1024 * 1024) //LZX for files smaller than 15 mb
-                {
-                    return CompressionAlgorithm.LZX;
-                }
-                else if (size < 50 * 1024 * 1024) //XPRESS16K for files smaller than 75 mb
-                {
-                    return CompressionAlgorithm.XPRESS16K;
-                }
-                else if (size < 100 * 1024 * 1024) //XPRESS8K for files smaller than 225 mb
-                {
-                    return CompressionAlgorithm.XPRESS8K;
-                }
-                else if (size < 500 * 1024 * 1024)
-                {
-                    return CompressionAlgorithm.XPRESS4K; //XPRESS4K for the rest of the files
-                }
-                else
-                {
-                    return CompressionAlgorithm.NONE;
-                }
-            }
-            else
-            {
-                if (size < 10 * 1024 * 1024) //LZX for files smaller than 15 mb
-                {
-                    return CompressionAlgorithm.LZX;
-                }
-                else if (size < 100 * 1024 * 1024) //XPRESS16K for files smaller than 75 mb
-                {
-                    return CompressionAlgorithm.XPRESS16K;
-                }
-                else if (size < 200 * 1024 * 1024) //XPRESS8K for files smaller than 225 mb
-                {
-                    return CompressionAlgorithm.XPRESS8K;
-                }
-                else if (size < 1000 * 1024 * 1024)
-                {
-                    return CompressionAlgorithm.XPRESS4K; //XPRESS4K for the rest of the files
-                }
-                else
-                {
-                    return CompressionAlgorithm.NONE;
-                }
-            }
-        }
+        /* private static CompressionAlgorithm GetAlg(long size)
+         {
+             if (UserConfigLoader.UserConfig.HighCompression)
+             {
+                 if (size < 20 * 1024 * 1024) //LZX for files smaller than 15 mb
+                 {
+                     return CompressionAlgorithm.LZX;
+                 }
+                 else if (size < 50 * 1024 * 1024) //XPRESS16K for files smaller than 75 mb
+                 {
+                     return CompressionAlgorithm.XPRESS16K;
+                 }
+                 else if (size < 100 * 1024 * 1024) //XPRESS8K for files smaller than 225 mb
+                 {
+                     return CompressionAlgorithm.XPRESS8K;
+                 }
+                 else if (size < 500 * 1024 * 1024)
+                 {
+                     return CompressionAlgorithm.XPRESS4K; //XPRESS4K for the rest of the files
+                 }
+                 else
+                 {
+                     return CompressionAlgorithm.NONE;
+                 }
+             }
+             else
+             {
+                 if (size < 10 * 1024 * 1024) //LZX for files smaller than 15 mb
+                 {
+                     return CompressionAlgorithm.LZX;
+                 }
+                 else if (size < 100 * 1024 * 1024) //XPRESS16K for files smaller than 75 mb
+                 {
+                     return CompressionAlgorithm.XPRESS16K;
+                 }
+                 else if (size < 200 * 1024 * 1024) //XPRESS8K for files smaller than 225 mb
+                 {
+                     return CompressionAlgorithm.XPRESS8K;
+                 }
+                 else if (size < 1000 * 1024 * 1024)
+                 {
+                     return CompressionAlgorithm.XPRESS4K; //XPRESS4K for the rest of the files
+                 }
+                 else
+                 {
+                     return CompressionAlgorithm.NONE;
+                 }
+             }
+
+            private static async Task SaveStream(FileStream fileStream)
+         { 
+             //debug check due to extreme rare exception
+             return;
+             await fileStream.FlushAsync();
+
+             WOFCompressFile(fileStream.SafeFileHandle.DangerousGetHandle(), GetAlg(fileStream.Length));
+         }
+        */
     }
 }
+

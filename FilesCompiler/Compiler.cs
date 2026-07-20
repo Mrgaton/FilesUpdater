@@ -12,7 +12,7 @@ namespace FilesUpdaterLib
     public static class Compiler
     {
 
-        public static void Compile(string? path = null)
+        public static void Compile(string? path = null, bool fast = false)
         {
             try
             {
@@ -41,10 +41,10 @@ namespace FilesUpdaterLib
             }
 
 
-            string tarjetPath = path ?? UserConfigStruct.InstallPath;
+            string tarjetPath = path ?? UserConfigLoader.UserConfig.InstallPath;
             string outputPath = Path.Combine(tarjetPath, Utils.OutputFolder);
 
-            if (!UserConfigStruct.Loaded)
+            if (!UserConfigLoader.Loaded)
                 Utils.ThrowNullConfig();
 
             if (!Directory.Exists(outputPath))
@@ -69,7 +69,7 @@ namespace FilesUpdaterLib
             }
 
 #if Parallel
-            Parallel.ForEach(Utils.GetDirFiles(tarjetPath), new ParallelOptions() { MaxDegreeOfParallelism = Environment.ProcessorCount * 2 }, relativePath =>
+            Parallel.ForEach(Utils.GetDirFiles(tarjetPath), new ParallelOptions() { MaxDegreeOfParallelism = Environment.ProcessorCount + 2 }, relativePath =>
             {
 #else
             foreach (string relativePath in Utils.GetDirFiles(tarjetPath))
@@ -102,7 +102,7 @@ namespace FilesUpdaterLib
                     if (!Directory.Exists(outputFolder))
                         Directory.CreateDirectory(outputFolder);
 
-                    ZStandardFile(tarjetPath, relativePath);
+                    ZStandardFile(tarjetPath, relativePath, fast);
 
                     /*Console.WriteLine("Brotling [" + relativePath + "]");
                     string brotliPackedPath = Path.Combine(tarjetPath, Utils.OutputFolder, relativePath + ".brotli").ToLower();
@@ -199,7 +199,7 @@ namespace FilesUpdaterLib
 
         private const int BufferSize = 81920 * 8;
 
-        public static void ZStandardFile(string tarjetPath, string relativePath)
+        public static void ZStandardFile(string tarjetPath, string relativePath, bool poorQuality)
         {
             var sourceFile = Path.Combine(tarjetPath, relativePath);
 
@@ -216,6 +216,12 @@ namespace FilesUpdaterLib
                             compressedStream.SetLength(0);
 
                             int quality = SelectQuality(vstream.Length, Path.GetExtension(sourceFile));
+
+                            if (poorQuality)
+                            {
+                                quality -= 10;
+                                quality = Math.Min(quality, 1);
+                            }
 
                             Console.WriteLine("Compressing [" + sourceFile + "] L:" + quality);
                             //Console.WriteLine("Compressing " + sourceFile + " with quality " + quality);

@@ -15,7 +15,7 @@ namespace FilesUpdaterLib
     public static class FilesChecker
     {
         private static string LocalConfigFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "FilesUpdaterData");
-        private static string LocalConfigPath { get => Path.Combine(LocalConfigFolder, RemoveInvalidChars(UserConfigStruct.ProyectName) + ".snapshot"); }
+        private static string LocalConfigPath { get => Path.Combine(LocalConfigFolder, RemoveInvalidChars(UserConfigLoader.UserConfig.ProyectName) + ".snapshot"); }
 
         private static ConfigStructure LocalConfig = new ConfigStructure();
         public static string RemoveInvalidChars(string filename)
@@ -30,35 +30,35 @@ namespace FilesUpdaterLib
         {
             if (total > 0)
             {
-                Console.Title = UserConfigStruct.ProyectName + "Updater downloaded " + Utils.ByteSizeToString(downloaded) + " / " + Utils.ByteSizeToString(total);
+                Console.Title = UserConfigLoader.UserConfig.ProyectName + "Updater downloaded " + Utils.ByteSizeToString(downloaded) + " / " + Utils.ByteSizeToString(total);
             }
             else
             {
-                Console.Title = UserConfigStruct.ProyectName + "Updater starting";
+                Console.Title = UserConfigLoader.UserConfig.ProyectName + "Updater starting";
             }
         }
 
         private static long TotalToDownload = 0;
-        private static long AproxFileCount = 0;
-        private static long CurrentDownloaded = 0;
+        private static long Downloaded = 0;
 
+        private static long AproxFileCount = 0;
         private static int DownloadingIndex = 0;
         private static int DownloadedIndex = 0;
 
         private static int ConfigDirty = 0;
-        public static async Task Check()
+        public static async Task Check(IProgress<(long filesDownloaded, long downloadingIndex, long aproxToDownload, long bytesDownloaded, long bytesToDownload)> externalProgress)
         {
-            //if (!UserConfigStruct.Loaded) Utils.ThrowNullConfig();
+            //if (!UserConfigLoader.UserConfig.Loaded) Utils.ThrowNullConfig();
 
             UpdateTitle();
 
             if (!Directory.Exists(LocalConfigFolder))
                 Directory.CreateDirectory(LocalConfigFolder);
 
-            if (!Directory.Exists(UserConfigStruct.InstallPath))
-                Directory.CreateDirectory(UserConfigStruct.InstallPath);
+            if (!Directory.Exists(UserConfigLoader.UserConfig.InstallPath))
+                Directory.CreateDirectory(UserConfigLoader.UserConfig.InstallPath);
 
-            //string updaterPath = Path.Combine(UserConfigStruct.InstallPath, UserConfigStruct.UpdaterFile);
+           //string updaterPath = Path.Combine(UserConfigLoader.UserConfig.InstallPath, UserConfigLoader.UserConfig.UpdaterFile);
 
             //ConfigStructure config = JsonConvert.DeserializeObject<ConfigStructure>(File.ReadAllText(Path.Combine(UserConfig.InstallPath, Helper.OutputFolder, Helper.ConfigFileName)));
             ConsoleHelper.WriteLine(AnsiColors.LightGray + '[' + AnsiColors.Silver + "Info" + AnsiColors.LightGray + ']' + AnsiColors.Cyan + " Fetching");
@@ -96,10 +96,10 @@ namespace FilesUpdaterLib
             if (LocalConfig.Files == null)
                 LocalConfig.Files = new ConcurrentDictionary<string, FileStruct>();
 
-            Utils.RemoveUnmatchingFiles(UserConfigStruct.InstallPath, new(config.Files.Select(kvp => kvp.Key)));
-            Utils.DeleteEmptyDirectories(UserConfigStruct.InstallPath);
+            Utils.RemoveUnmatchingFiles(UserConfigLoader.UserConfig.InstallPath, new(config.Files.Select(kvp => kvp.Key)));
+            Utils.DeleteEmptyDirectories(UserConfigLoader.UserConfig.InstallPath);
 
-            /*if (Utils.RemoveUnmatchingFiles(config.Files.Select(kvp => kvp.Key), UserConfigStruct.InstallPath) > 0)
+            /*if (Utils.RemoveUnmatchingFiles(config.Files.Select(kvp => kvp.Key), UserConfigLoader.UserConfig.InstallPath) > 0)
             {
                 Utils.GetDirFiles();
             }*/
@@ -110,11 +110,12 @@ namespace FilesUpdaterLib
 #if DEBUG
             int threads = 1;
 #else
-            int threads = Math.Min(Environment.ProcessorCount * 2, 32);
+            int threads = Math.Min(Environment.ProcessorCount * 3, 32);
 #endif
 
+            UpdateTitle(Downloaded, TotalToDownload);
 
-            UpdateTitle(CurrentDownloaded, TotalToDownload);
+            TotalToDownload = config.Files.Values.Sum(f => f.Size);
 
             AproxFileCount = config.Files.Count;
 
@@ -124,7 +125,7 @@ namespace FilesUpdaterLib
             await Parallel.ForEachAsync(config.Files.OrderByDescending(f => f.Value.Size), new ParallelOptions { MaxDegreeOfParallelism = threads, CancellationToken = CancellationToken.None }, async (keyPair, ct) =>
             {
                 string file = keyPair.Key;
-                string filePath = Path.Combine(UserConfigStruct.InstallPath, file);
+                string filePath = Path.Combine(UserConfigLoader.UserConfig.InstallPath, file);
 
                 FileInfo info = new FileInfo(filePath);
 
@@ -143,6 +144,7 @@ namespace FilesUpdaterLib
                 if (!needsCheck)
                 {
                     Interlocked.Decrement(ref AproxFileCount);
+                    Interlocked.Add(ref TotalToDownload, -remoteData.Size);
                     return; 
                 }
 
@@ -163,16 +165,18 @@ namespace FilesUpdaterLib
                             LocalConfig.Files[keyPair.Key] = keyPair.Value;
                             Interlocked.Decrement(ref AproxFileCount);
                             Interlocked.Exchange(ref ConfigDirty, 1);
+                            Interlocked.Add(ref TotalToDownload, -remoteData.Size);
                             return;
                         }
                     }
 
+
                     //else throw new InvalidDataException("WTF downloaded data doesnt match expected one in " + file);
                 }
 
-                Interlocked.Add(ref TotalToDownload, remoteData.Size);
+                //Interlocked.Add(ref TotalToDownload, remoteData.Size);
 
-                bool isUpdaterFile = string.Equals(file, UserConfigStruct.UpdaterFile, StringComparison.OrdinalIgnoreCase);
+                bool isUpdaterFile = string.Equals(file, UserConfigLoader.UserConfig.UpdaterFile, StringComparison.OrdinalIgnoreCase);
 
                 bool updaterOnInstallPath = isUpdaterFile && string.Equals(Path.GetFullPath(filePath), Path.GetFullPath(Utils.ExecutablePath), StringComparison.OrdinalIgnoreCase);
 
@@ -192,20 +196,26 @@ namespace FilesUpdaterLib
 
                 try
                 {
+                    string filePercent = Math.Round(AproxFileCount > 0 ? (DownloadingIndex / (double)AproxFileCount) * 100 : 100, 1).ToString("0.0");
+
                     Interlocked.Increment(ref DownloadingIndex);
 
                     ConsoleHelper.WriteLine(AnsiColors.Yellow + "Fixing " +
                         AnsiColors.LightGray + '[' +
-                        AnsiColors.BrightYellow + Math.Round(AproxFileCount > 0 ? (DownloadingIndex / (double)AproxFileCount) * 100 : 100, 1).ToString("0.0") + '%' +
+                        AnsiColors.BrightYellow + filePercent + '%' +
                         AnsiColors.LightGray + "] " +
                         AnsiColors.Silver + file);
+
+                    externalProgress.Report((DownloadedIndex, DownloadingIndex, AproxFileCount, Downloaded, TotalToDownload));
 
                     if (remoteData.Size > config.ChunkSize)
                     {
                         Progress<long> progress = new Progress<long>((long downloadedDelta) => {
-                            Interlocked.Add(ref CurrentDownloaded, downloadedDelta);
+                            Interlocked.Add(ref Downloaded, downloadedDelta);
 
-                            UpdateTitle(CurrentDownloaded, TotalToDownload);
+                            UpdateTitle(Downloaded, TotalToDownload);
+
+                            externalProgress.Report((DownloadedIndex, DownloadingIndex,  AproxFileCount, Downloaded, TotalToDownload));
                         });
 
                         await ServerHelper.DownloadFileAsync(file, filePath, remoteData, config.ChunkSize, progress, ct);
@@ -214,8 +224,8 @@ namespace FilesUpdaterLib
                     {
                         await ServerHelper.DownloadFileAsync(file, filePath, remoteData, config.ChunkSize, ct: ct);
 
-                        Interlocked.Add(ref CurrentDownloaded, remoteData.Size);
-                        UpdateTitle(CurrentDownloaded, TotalToDownload);
+                        Interlocked.Add(ref Downloaded, remoteData.Size);
+                        UpdateTitle(Downloaded, TotalToDownload);
                     }
 
 
@@ -262,6 +272,8 @@ namespace FilesUpdaterLib
                     Interlocked.Exchange(ref ConfigDirty, 1);
                     Interlocked.Increment(ref DownloadedIndex);
 
+                    externalProgress.Report((DownloadedIndex, DownloadingIndex, AproxFileCount, Downloaded, TotalToDownload));
+
                     ConsoleHelper.WriteLine(AnsiColors.Green + "Fixed " +
                         AnsiColors.LightGray + '[' +
                         AnsiColors.BrightGreen + Math.Round(AproxFileCount > 0 ? (DownloadingIndex / (double)AproxFileCount) * 100 : 100, 1).ToString("0.0") + '%' +
@@ -305,20 +317,13 @@ namespace FilesUpdaterLib
 
             if (!configExist || TotalToDownload > 0)
             {
-                using (FileStream fs = File.Open(LocalConfigPath + ".tmp", FileMode.OpenOrCreate, FileAccess.Write, FileShare.None))
-                {
-                    fs.SetLength(0);
-
-                    Utils.Serialize(fs, LocalConfig);
-                }
-
-                File.Move(LocalConfigPath + ".tmp", LocalConfigPath, overwrite: true);
+                SaveConfigSnapshot();
             }
         }
         private static void SaveConfigSnapshot()
         {
             try
-            {
+            {       
                 using (FileStream fs = File.Open(LocalConfigPath + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None))
                 {
                     Utils.Serialize(fs, LocalConfig);

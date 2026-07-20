@@ -15,7 +15,7 @@ namespace FilesUpdaterLib
     public static class FilesCheckerOld
     {
         private static string LocalConfigFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "FilesUpdaterData");
-        private static string LocalConfigPath { get => Path.Combine(LocalConfigFolder, RemoveInvalidChars(UserConfigStruct.ProyectName) + ".snapshot"); }
+        private static string LocalConfigPath { get => Path.Combine(LocalConfigFolder, RemoveInvalidChars(UserConfigLoader.UserConfig.ProyectName) + ".snapshot"); }
 
         private static ConfigStructure LocalConfig = new ConfigStructure();
         public static string RemoveInvalidChars(string filename)
@@ -29,27 +29,27 @@ namespace FilesUpdaterLib
         {
             if (total > 0)
             {
-                Console.Title = UserConfigStruct.ProyectName + "Updater downloaded " + Utils.ByteSizeToString(downloaded) + " / " + Utils.ByteSizeToString(total);
+                Console.Title = UserConfigLoader.UserConfig.ProyectName + "Updater downloaded " + Utils.ByteSizeToString(downloaded) + " / " + Utils.ByteSizeToString(total);
             }
             else
             {
-                Console.Title = UserConfigStruct.ProyectName + "Updater starting";
+                Console.Title = UserConfigLoader.UserConfig.ProyectName + "Updater starting";
             }
         }
 
         public static async Task Check()
         {
-            //if (!UserConfigStruct.Loaded) Utils.ThrowNullConfig();
+            //if (!UserConfigLoader.UserConfig.Loaded) Utils.ThrowNullConfig();
 
             UpdateTitle();
 
             if (!Directory.Exists(LocalConfigFolder))
                 Directory.CreateDirectory(LocalConfigFolder);
 
-            if (!Directory.Exists(UserConfigStruct.InstallPath))
-                Directory.CreateDirectory(UserConfigStruct.InstallPath);
+            if (!Directory.Exists(UserConfigLoader.UserConfig.InstallPath))
+                Directory.CreateDirectory(UserConfigLoader.UserConfig.InstallPath);
 
-            //string updaterPath = Path.Combine(UserConfigStruct.InstallPath, UserConfigStruct.UpdaterFile);
+            //string updaterPath = Path.Combine(UserConfigLoader.UserConfig.InstallPath, UserConfigLoader.UserConfig.UpdaterFile);
 
             //ConfigStructure config = JsonConvert.DeserializeObject<ConfigStructure>(File.ReadAllText(Path.Combine(UserConfig.InstallPath, Helper.OutputFolder, Helper.ConfigFileName)));
             ConsoleHelper.WriteLine(AnsiColors.LightGray + '[' + AnsiColors.Silver + "Info" + AnsiColors.LightGray + ']' + AnsiColors.Cyan + " Fetching");
@@ -85,10 +85,10 @@ namespace FilesUpdaterLib
             if (LocalConfig.Files == null)
                 LocalConfig.Files = [];
 
-            Utils.RemoveUnmatchingFiles(UserConfigStruct.InstallPath, new(config.Files.Select(kvp => kvp.Key)));
-            Utils.DeleteEmptyDirectories(UserConfigStruct.InstallPath);
+            Utils.RemoveUnmatchingFiles(UserConfigLoader.UserConfig.InstallPath, new(config.Files.Select(kvp => kvp.Key)));
+            Utils.DeleteEmptyDirectories(UserConfigLoader.UserConfig.InstallPath);
 
-            /*if (Utils.RemoveUnmatchingFiles(config.Files.Select(kvp => kvp.Key), UserConfigStruct.InstallPath) > 0)
+            /*if (Utils.RemoveUnmatchingFiles(config.Files.Select(kvp => kvp.Key), UserConfigLoader.UserConfig.InstallPath) > 0)
             {
                 Utils.GetDirFiles();
             }*/
@@ -122,9 +122,9 @@ namespace FilesUpdaterLib
 
                 await Parallel.ForEachAsync(ftf, new ParallelOptions { MaxDegreeOfParallelism = threads, CancellationToken = CancellationToken.None }, async (file, ct) =>
                 {
-                    string filePath = Path.Combine(UserConfigStruct.InstallPath, file.Key);
+                    string filePath = Path.Combine(UserConfigLoader.UserConfig.InstallPath, file.Key);
 
-                    if (string.Equals(file.Key, UserConfigStruct.UpdaterFile, StringComparison.OrdinalIgnoreCase) && string.Equals(filePath, Utils.ExecutablePath, StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(file.Key, UserConfigLoader.UserConfig.UpdaterFile, StringComparison.OrdinalIgnoreCase) && string.Equals(filePath, Utils.ExecutablePath, StringComparison.OrdinalIgnoreCase))
                     {
                         string tempPath = Path.GetTempFileName();
                         File.Move(Utils.ExecutablePath, tempPath, true);
@@ -233,7 +233,7 @@ namespace FilesUpdaterLib
                     var list = new List<KeyValuePair<string, FileStruct>>();
 
                     string fileKey = kvp.Key;
-                    string fullPath = Path.Combine(UserConfigStruct.InstallPath, fileKey);
+                    string fullPath = Path.Combine(UserConfigLoader.UserConfig.InstallPath, fileKey);
 
                     var info = new FileInfo(fullPath);
 
@@ -316,7 +316,7 @@ namespace FilesUpdaterLib
             {
                 string file = keyPair.Key;
 
-                string filePath = Path.Combine(UserConfigStruct.InstallPath, file);
+                string filePath = Path.Combine(UserConfigLoader.UserConfig.InstallPath, file);
 
                 FileInfo info = new FileInfo(filePath);
 

@@ -1,70 +1,105 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
+using System.Threading.Tasks;
 
 namespace FilesUpdaterLib
 {
-    public static class UserConfigStruct
+    public class UserConfigStruct
     {
+        [JsonPropertyName("endpoint")]
+
+        public string ServerEndpoint { get; set; } = string.Empty;
+
+        [JsonPropertyName("netRuntime")]
+
+        public string NetRuntime = string.Empty;
+
+        [JsonPropertyName("proyectName")]
+        public string ProyectName { get; set; } = string.Empty;
+
+
+
+        [JsonPropertyName("ui.title")]
+        public string UiTitle { get; set; } = string.Empty;
+
+        [JsonPropertyName("ui.logo")]
+        public string UiLogo { get; set; } = string.Empty;
+
+        [JsonPropertyName("ui.sizeProgressBarColor")]
+        public string UiSizeProgressBarColor { get; set; } = string.Empty;
+
+        [JsonPropertyName("ui.filesProgressBarColor")]
+        public string UiFilesProgressBarColor { get; set; } = string.Empty;
+
+        [JsonPropertyName("ui.backgroundColor")]
+        public string UiBackgroundColor { get; set; } = string.Empty;
+
+
+
+        [JsonPropertyName("updaterFile")]
+        public string UpdaterFile { get; set; } = string.Empty; 
+
+        [JsonPropertyName("removeEmptyDirs")]
+        public bool RemoveEmptyDirs = true;
+
+        [JsonPropertyName("installPath")]
+        public string InstallPath { get; set; }
+
+        [JsonPropertyName("excludedExtensions")]
+        public HashSet<string> ExcludedExtensions { get; set; }
+
+        [JsonPropertyName("excludedFiles")]
+        public HashSet<string> ExcludedFiles { get; set; }
+
+        [JsonPropertyName("excludedDirectories")]
+        public HashSet<string> ExcludedDirectories { get; set; }
+
+        [JsonPropertyName("shortCut")]
+        public bool Shortcut = true;
+
+        [JsonPropertyName("specialExec")]
+        public bool SpecialExec = false;
+
+        [JsonPropertyName("env")]
+        public Dictionary<string, string> Env { get; set; } 
+    }
+
+    public static class UserConfigLoader
+    {
+        public static UserConfigStruct UserConfig = null;
+
         public static bool Loaded = false;
-
-        public static string ServerEndpoint;
-
-        public static string NetRuntime = string.Empty;
-
-        public static string ProyectName;
-
-        public static string UpdaterFile;
-
-        public static bool RemoveEmptyDirs = true;
-
-        public static string InstallPath;
-
-        public static HashSet<string> ExcludedExtensions = [];
-        public static HashSet<string> ExcludedFiles = [];
-        public static HashSet<string> ExcludedDirectories = [];
-
-        public static bool HighCompression = true;
-        public static bool Shortcut = true;
-        public static bool SpecialExec = false;
-
 
         //public IDictionary<string, string> Env { get; set; } = new
         //<string, string>() { { "example", "1234" } };
 
         //public string[] ExcludedExtensions { get; set; } = [];
 
-        public static void LoadFrom(string data)
+        public static async Task LoadFrom(string data)
         {
             try
             {
-                var reader = new IniReader(data);
+                if (data.StartsWith("https://"))
+                {
+                    data = await ServerHelper.client.GetStringAsync(data);
+                }
 
-                ProyectName = reader.GetValue("ProyectName");
-                NetRuntime = reader.GetValue("NetRuntime");
-                ServerEndpoint = reader.GetValue("ServerEndpoint");
+                data = Environment.ExpandEnvironmentVariables(data.Replace("\\\\","\\")).Trim().Replace("\\","\\\\");
 
-                UpdaterFile = reader.GetValue("UpdaterFile");
+                if (data[0] != '{' && data[data.Length - 1] != '}')
+                    throw new InvalidDataException("Invalid json");
 
-                bool.TryParse(reader.GetValue("RemoveEmptyDirs"), out RemoveEmptyDirs);
+                UserConfig = JsonSerializer.Deserialize<UserConfigStruct>(data, new JsonSerializerOptions() { TypeInfoResolver = new DefaultJsonTypeInfoResolver()});
 
-                InstallPath = Environment.ExpandEnvironmentVariables(reader.GetValue("InstallPath"));
-
-                ExcludedExtensions = new(ParseArray(reader.GetValue("ExcludedExtensions").ToLower()).Union(Utils.StaticExcludedExtensions), StringComparer.OrdinalIgnoreCase);
-
-                ExcludedFiles = new((ParseArray(reader.GetValue("ExcludedFiles").ToLower()).Union(Utils.StaticExcludedFiles)), StringComparer.OrdinalIgnoreCase);
-                ExcludedDirectories = new((ParseArray(reader.GetValue("ExcludedDirectories").ToLower()).Union(Utils.StaticExcludedDirectories)), StringComparer.OrdinalIgnoreCase);
-
-#if DEBUG
-                if (ExcludedFiles.Any(f => f.StartsWith('/') || f.StartsWith('\\') || ExcludedDirectories.Any(d => d.StartsWith('/') || d.StartsWith('\\'))))
-                    throw new Exception("one of file exclusion or dir exclusion entry starts with / or \\");
-#endif
-
-                bool.TryParse(reader.GetValue("HighCompression"), out HighCompression);
-                bool.TryParse(reader.GetValue("Shortcut"), out Shortcut);
-                bool.TryParse(reader.GetValue("SpecialExec"), out SpecialExec);
-
-                //config.ExcludedExtensions=ParseArray(ReadIni("ExcludedExtensions", file));
+                foreach (var e in UserConfig.Env)
+                {
+                    Environment.SetEnvironmentVariable(e.Key, e.Value);
+                }
 
                 Loaded = true;
             }
@@ -76,7 +111,5 @@ namespace FilesUpdaterLib
 
         //private static string[] CleanPaths(IEnumerable<string> arr) => arr.Select(f => f.Replace('/', '\\').Trim('\\').ToLower()).ToArray(); // .Concat((Compiler.UserConfig ?? FilesChecker.UserConfig).ExcludedFiles)
 
-        private static string[] ParseArray(string b) =>
-            b.Split(';').Select(e => e.Replace('/', '\\').Trim('\"', ' ')).Where(e => e != "").ToArray();
     }
 }

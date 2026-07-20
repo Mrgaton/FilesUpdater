@@ -1,4 +1,5 @@
 ﻿using FilesUpdaterLib;
+using Photino.NET;
 using System.Diagnostics;
 
 namespace FilesCompiler
@@ -7,10 +8,11 @@ namespace FilesCompiler
     {
         static void Main(string[] args)
         {
+
             Console.WriteLine("FilesCompiler!!!!");
 
 #if DEBUG
-            args = ["compile", "..\\..\\..\\..\\FilesUpdater\\updater.config.ini", "C:\\Example\\Input", "https://example.com/example/repository.git"];
+            args = ["compile", "..\\..\\..\\..\\FilesUpdater\\updater.config.json", "C:\\Example\\Input", "https://example.com/example/repository.git"];
             //args = ["git", "C:\\Example\\Input", "https://example.com/example/repository.git"];
 #endif
 
@@ -18,16 +20,17 @@ namespace FilesCompiler
 
             if (args.Length > 0)
             {
+                bool fast = args.Contains("-fast", StringComparer.InvariantCultureIgnoreCase);
 
                 if (string.Equals(args[0], "compile", StringComparison.InvariantCultureIgnoreCase))
                 {
                     string path = Path.GetFullPath(args[1]);
 
                     Console.WriteLine("Config path: " + path);
-                    UserConfigStruct.LoadFrom(File.ReadAllText(args[1]));
+                    UserConfigLoader.LoadFrom(File.ReadAllText(args[1]));
 
                     Console.WriteLine("Target Path: " + Path.GetFullPath(args[2]));
-                    Compiler.Compile(args[2] ?? ".");
+                    Compiler.Compile(args[2] ?? ".", fast);
                 }
                 else
                 {
@@ -44,8 +47,7 @@ namespace FilesCompiler
         private static void Ussage()
         {
             Console.WriteLine("Usage:");
-            Console.WriteLine("FilesCompiler.exe compile <configPath> <targetPath> <gitRepoUrl>");
-            Console.WriteLine("FilesCompiler.exe git <targetPath> <gitRepoUrl>");
+            Console.WriteLine("FilesCompiler.exe compile <configPath.json> <targetPath> <gitRepoUrl>");
         }
     }
 }

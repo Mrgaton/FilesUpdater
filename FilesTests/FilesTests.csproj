@@ -9,7 +9,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\FilesUpdaterLib\FilesUpdaterLib.csproj" />
+    <PackageReference Include="Photino.Native" Version="4.0.22" />
+    <PackageReference Include="Photino.NET" Version="4.0.16" />
   </ItemGroup>
 
 </Project>

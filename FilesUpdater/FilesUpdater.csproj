@@ -1,30 +1,27 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <UseWindowsForms>False</UseWindowsForms>
-    <OutputType>WinExe</OutputType>
+    <OutputType>Exe</OutputType>
     <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <PublishAot>True</PublishAot>
     <PublishTrimmed>True</PublishTrimmed>
+
+ <ServerGarbageCollection>true</ServerGarbageCollection>
+  <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
+  <PlatformTarget>x64</PlatformTarget>
+  <LangVersion>preview</LangVersion>
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="..\..\..\CSharp Shared\MessageBox.cs" Link="MessageBox.cs" />
+    <None Remove="Photino.Native.dll" />
+    <None Remove="WebView2Loader.dll" />
   </ItemGroup>
 
   <ItemGroup>
-    <COMReference Include="IWshRuntimeLibrary">
-      <WrapperTool>tlbimp</WrapperTool>
-      <VersionMinor>0</VersionMinor>
-      <VersionMajor>1</VersionMajor>
-      <Guid>f935dc20-1cf0-11d0-adb9-00c04fd58a0b</Guid>
-      <Lcid>0</Lcid>
-      <Isolated>false</Isolated>
-      <EmbedInteropTypes>true</EmbedInteropTypes>
-    </COMReference>
+    <Compile Include="..\..\..\CSharp Shared\MessageBox.cs" Link="MessageBox.cs" />
   </ItemGroup>
 
   <ItemGroup>
@@ -32,6 +29,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Photino.Native" Version="4.0.22" />
+    <PackageReference Include="Photino.NET" Version="4.0.16" />
     <PackageReference Include="securifybv.ShellLink" Version="0.1.0" />
   </ItemGroup>
 

@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.IO;
 using System.IO.Compression;
 using System.IO.Enumeration;
@@ -32,27 +33,50 @@ namespace FilesUpdaterLib
 
         public static readonly string[] StaticExcludedFiles = [
             ConfigFileName,
-            //UserConfigStruct.UpdaterFile,
+            //UserConfigLoader.UserConfig.UpdaterFile,
             CurrentFileName+ ".exe",
             //CurrentFileName+ ".cck",
             CurrentFileName + ".pdb"
         ];
 
-        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        private static extern uint GetModuleFileNameW(IntPtr hModule, StringBuilder lpFilename, uint nSize);
-
-
-        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-        public static extern bool MoveFileEx(string lpExistingFileName, string lpNewFileName, int dwFlags);
-        public static void RemoveOnBoot(string path) => MoveFileEx(path, null, 0x4);
-
         public static string GetExecutablePath()
         {
-            var buffer = new StringBuilder(256);
-            uint size = GetModuleFileNameW(IntPtr.Zero, buffer, (uint)buffer.Capacity);
-            if (size == 0)
-                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
-            return buffer.ToString(0, (int)size);
+            // Environment.ProcessPath is native cross-platform in modern .NET
+            var path = Environment.ProcessPath;
+        
+            if (string.IsNullOrEmpty(path))
+                throw new Exception("Could not determine the executable path.");
+            
+            return path;
+        }
+
+        
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        private static extern bool MoveFileEx(string lpExistingFileName, string lpNewFileName, int dwFlags);
+
+        public static void RemoveOnBoot(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+                return;
+
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            {
+                if (!MoveFileEx(path, null, 0x4)) 
+                {
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
+                }
+            }
+            else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+            {
+                try
+                {
+                    File.Delete(path);
+                }
+                catch (Exception ex)
+                {
+                    throw new Exception($"Failed to delete file: {ex.Message}", ex);
+                }
+            }
         }
 
 
@@ -77,11 +101,11 @@ namespace FilesUpdaterLib
                 },
                 enumerationOptions)
             {
-                //ShouldRecursePredicate = (ref FileSystemEntry entry) => !UserConfigStruct.ExcludedDirectories.Contains(entry.FileName.ToString()),
+                //ShouldRecursePredicate = (ref FileSystemEntry entry) => !UserConfigLoader.UserConfig.ExcludedDirectories.Contains(entry.FileName.ToString()),
 
                 ShouldRecursePredicate = (ref FileSystemEntry entry) =>
                 {
-                    foreach (var excludedDir in UserConfigStruct.ExcludedDirectories)
+                    foreach (var excludedDir in UserConfigLoader.UserConfig.ExcludedDirectories)
                     {
                         if (entry.FileName.Equals(excludedDir.AsSpan(), StringComparison.OrdinalIgnoreCase))
                             return false;
@@ -98,7 +122,7 @@ namespace FilesUpdaterLib
                     // Evita Path.Get... para un rendimiento marginalmente mayor dentro del predicado
                     var fileName = entry.FileName;
 
-                    foreach(var excludedFile in UserConfigStruct.ExcludedFiles)
+                    foreach(var excludedFile in UserConfigLoader.UserConfig.ExcludedFiles)
                     {
                         if (fileName.Equals(excludedFile.AsSpan(), StringComparison.OrdinalIgnoreCase))
                             return false;
@@ -110,7 +134,7 @@ namespace FilesUpdaterLib
                     {
                         var extension = fileName.Slice(lastDotIndex);
 
-                        if (UserConfigStruct.ExcludedExtensions.Contains(extension.ToString()))
+                        if (UserConfigLoader.UserConfig.ExcludedExtensions.Contains(extension.ToString()))
                             return false;
                     }
 
@@ -131,12 +155,12 @@ namespace FilesUpdaterLib
 
             foreach (var file in Directory.EnumerateFiles(dir))
             {
-                if (UserConfigStruct.ExcludedExtensions.Any(f => file.EndsWith(f, StringComparison.InvariantCultureIgnoreCase)))
+                if (UserConfigLoader.UserConfig.ExcludedExtensions.Any(f => file.EndsWith(f, StringComparison.InvariantCultureIgnoreCase)))
                     continue;
 
-                //Console.WriteLine(string.Join("; ", UserConfigStruct.ExcludedExtensions));
+                //Console.WriteLine(string.Join("; ", UserConfigLoader.UserConfig.ExcludedExtensions));
 
-                if (UserConfigStruct.ExcludedFiles.Any(f => file.EndsWith(f, StringComparison.InvariantCultureIgnoreCase)))
+                if (UserConfigLoader.UserConfig.ExcludedFiles.Any(f => file.EndsWith(f, StringComparison.InvariantCultureIgnoreCase)))
                     continue;
 
                 string filePath = file.Replace(rootDir ?? dir, "").TrimStart('\\');
@@ -148,7 +172,7 @@ namespace FilesUpdaterLib
             }
 
             var subdirs = Directory.EnumerateDirectories(dir)
-                .Where(subdir => !UserConfigStruct.ExcludedDirectories
+                .Where(subdir => !UserConfigLoader.UserConfig.ExcludedDirectories
                     .Any(exc => subdir.EndsWith(exc, StringComparison.InvariantCultureIgnoreCase)))
                         .ToArray();
 
@@ -157,7 +181,7 @@ namespace FilesUpdaterLib
                 files.AddRange(OldGetDirFiles(subdir, rootDir ?? dir));
             }
 
-            if (rootDir != null && DeleteEmptyDirectories && files.Count == 0 && subdirs.Length == 0 && !UserConfigStruct.ExcludedDirectories.Any(d => dir.EndsWith(d, StringComparison.InvariantCultureIgnoreCase)))
+            if (rootDir != null && DeleteEmptyDirectories && files.Count == 0 && subdirs.Length == 0 && !UserConfigLoader.UserConfig.ExcludedDirectories.Any(d => dir.EndsWith(d, StringComparison.InvariantCultureIgnoreCase)))
             {
                 Directory.Delete(dir);
             }
@@ -176,10 +200,10 @@ namespace FilesUpdaterLib
 
             foreach (var file in files)
             {
-                if (UserConfigStruct.ExcludedExtensions.Any(e => file.EndsWith(e, StringComparison.InvariantCultureIgnoreCase)))
+                if (UserConfigLoader.UserConfig.ExcludedExtensions.Any(e => file.EndsWith(e, StringComparison.InvariantCultureIgnoreCase)))
                     continue;
 
-                if (UserConfigStruct.ExcludedFiles.Any(f => file.EndsWith(f, StringComparison.InvariantCultureIgnoreCase)))
+                if (UserConfigLoader.UserConfig.ExcludedFiles.Any(f => file.EndsWith(f, StringComparison.InvariantCultureIgnoreCase)))
                     continue;
 
                 if (!paths.Contains(file, StringComparer.InvariantCultureIgnoreCase)) //if (!paths.Any(p => string.Equals(file, p, StringComparison.InvariantCultureIgnoreCase)))
@@ -218,19 +242,19 @@ namespace FilesUpdaterLib
                 enumerationOptions)
             {
                 ShouldRecursePredicate = (ref FileSystemEntry entry) =>
-                    !UserConfigStruct.ExcludedDirectories.Contains(entry.FileName.ToString()),
+                    !UserConfigLoader.UserConfig.ExcludedDirectories.Contains(entry.FileName.ToString()),
 
                 ShouldIncludePredicate = (ref FileSystemEntry entry) =>
                 {
                     if (entry.IsDirectory)
                         return false;
 
-                    if (UserConfigStruct.ExcludedFiles.Contains(entry.FileName.ToString()))
+                    if (UserConfigLoader.UserConfig.ExcludedFiles.Contains(entry.FileName.ToString()))
                         return false;
 
                     int lastDotIndex = entry.FileName.LastIndexOf('.');
 
-                    if (lastDotIndex != -1 && UserConfigStruct.ExcludedExtensions.Contains(entry.FileName.Slice(lastDotIndex).ToString()))
+                    if (lastDotIndex != -1 && UserConfigLoader.UserConfig.ExcludedExtensions.Contains(entry.FileName.Slice(lastDotIndex).ToString()))
                         return false;
 
                     return true;
@@ -281,7 +305,7 @@ namespace FilesUpdaterLib
         {
             foreach (var dir in Directory.EnumerateDirectories(rootDir))
             {
-                if (UserConfigStruct.ExcludedDirectories.Contains(Path.GetFileName(dir)))
+                if (UserConfigLoader.UserConfig.ExcludedDirectories.Contains(Path.GetFileName(dir)))
                     continue;
 
                 DeleteEmptyDirectories(dir);
@@ -320,7 +344,7 @@ namespace FilesUpdaterLib
         }
 
         public static bool PathEqual(string a, string b) => string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.InvariantCultureIgnoreCase);
-        public static void ThrowNullConfig() => throw new NullReferenceException(nameof(UserConfigStruct) + " is not loaded, use " + nameof(UserConfigStruct.LoadFrom) + " with valid data to load config.");
+        public static void ThrowNullConfig() => throw new NullReferenceException(nameof(UserConfigStruct) + " is not loaded, use " + nameof(UserConfigLoader.LoadFrom) + " with valid json to load config.");
 
         /*
 #if DEBUG
