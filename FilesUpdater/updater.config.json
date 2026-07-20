@@ -1,0 +1,26 @@
+{
+  "endpoint": "https://example.com/updates/",
+  "netRuntime": "",
+  "proyectName": "ExampleApp",
+  "updaterFile": "",
+  "removeEmptyDirs": true,
+  "installPath": "%public%\\Apps\\ExampleApp",
+  "excludedExtensions": [
+    ".pdb"
+  ],
+  "excludedFiles": [],
+  "excludedDirectories": [
+    "cache",
+    "data",
+    "ignoreThisFolder"
+  ],
+  "shortCut": true,
+  "specialExec": false,
+  "env": {},
+
+  "ui.title": "ExampleApp",
+  "ui.logo": "https://example.com/assets/logo.png",
+  "ui.sizeProgressBarColor": "#0088ff",
+  "ui.filesProgressBarColor": "#0077ff",
+  "ui.backgroundColor": "#170166"
+}
