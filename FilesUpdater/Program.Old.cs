@@ -1,4 +1,3 @@
-﻿
 using FilesUpdaterLib;
 using Global.Properties;
 using Microsoft.Win32;
@@ -291,7 +290,7 @@ namespace FilesUpdater
                     if (matches.Length > 0)
                     {
                         execPath = matches.First(f => UserConfigLoader.UserConfig.ExcludedFiles.All(sf =>
-                         !f.EndsWith(sf, StringComparison.InvariantCultureIgnoreCase)));
+                         !f.EndsWith(sf, StringComparison.OrdinalIgnoreCase)));
 
                         goto start;
                     }
@@ -356,21 +355,6 @@ namespace FilesUpdater
 
             WebUi.Init();
         }
-
-        /*public static void CheckAndDownloadLibs()
-        {
-            foreach (var lib in libs)
-            {
-                string path = Path.Combine(Path.GetTempPath(), Program.md5.ComputeHash(Encoding.UTF8.GetBytes(lib)).ToBase64Url()); //Was Utils.CurrentPath
-
-                if (!File.Exists(path))
-                {
-                    ServerHelper.DownloadFile(lib + ".dll", path, false);
-
-                    //Assembly.Load(path);
-                }
-            }
-        }*/
 
         private static bool IsDotNetRuntimeInstalled(string version)
         {
