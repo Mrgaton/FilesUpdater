@@ -51,7 +51,7 @@ namespace FilesUpdater
         {
             Directory.CreateDirectory(DataPath);
 
-            //LoadNativeDlls(DataPath, ["Photino.Native.dll", "WebView2Loader.dll"]);
+            LoadNativeDlls(DataPath, ["Photino.Native.dll", "WebView2Loader.dll"]);
 
             ConsoleHelper.WriteLine("Launching Photino...");
 
@@ -60,16 +60,12 @@ namespace FilesUpdater
             Progress = new Progress<ProgressReport>((report) =>
             {
                 if (Window == null)
-                {
                     return;
-                }
-
+                
                 if (!uiInited)
                 {
                     if (UserConfigLoader.UserConfig == null)
-                    {
                         return;
-                    }
 
                     string title = UserConfigLoader.UserConfig.UiTitle ?? UserConfigLoader.UserConfig.ProyectName;
                     Window.SetMinimized(false);
@@ -399,6 +395,7 @@ namespace FilesUpdater
     </script>
 </body>
 </html>"); 
+
             Window.SetMinimized(true);
             Window.WindowCreated += (sender, e) =>
             {
@@ -471,39 +468,86 @@ namespace FilesUpdater
         public static void LoadNativeDlls(string targetFolder, string[] dllNames)
         {
             var assembly = Assembly.GetExecutingAssembly();
+            var loadedHandles = new Dictionary<string, IntPtr>(StringComparer.OrdinalIgnoreCase);
 
             foreach (string dllName in dllNames)
             {
                 string destinationPath = Path.Combine(targetFolder, dllName);
 
-                if (!File.Exists(destinationPath))
+                string? resourceName = assembly.GetManifestResourceNames()
+                    .FirstOrDefault(r => r.Equals(dllName, StringComparison.OrdinalIgnoreCase)
+                                      || r.EndsWith("." + dllName, StringComparison.OrdinalIgnoreCase)
+                                      || r.EndsWith(dllName, StringComparison.OrdinalIgnoreCase));
+
+                if (resourceName != null)
                 {
-                    string resourceName = $"{typeof(Program).Namespace}.{dllName}";
-
-                    using (var stream = assembly.GetManifestResourceStream(resourceName))
+                    try
                     {
-                        if (stream == null)
+                        using (var stream = assembly.GetManifestResourceStream(resourceName))
                         {
-                            var resources = string.Join(", ", assembly.GetManifestResourceNames());
-
-                            throw new Exception($"Could not find embedded resource '{resourceName}'. Found: {resources}");
+                            if (stream != null)
+                            {
+                                bool needWrite = !File.Exists(destinationPath) || new FileInfo(destinationPath).Length != stream.Length;
+                                if (needWrite)
+                                {
+                                    using (var fileStream = File.Create(destinationPath))
+                                    {
+                                        stream.CopyTo(fileStream);
+                                    }
+                                }
+                            }
                         }
-
-                        using (var fileStream = File.Create(destinationPath))
-                        {
-                            stream.CopyTo(fileStream);
-                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine($"Failed to extract embedded resource {dllName}: {ex.Message}");
                     }
                 }
 
+                if (File.Exists(destinationPath))
+                {
+                    try
+                    {
+                        if (NativeLibrary.TryLoad(destinationPath, out IntPtr handle) && handle != IntPtr.Zero)
+                        {
+                            loadedHandles[dllName] = handle;
+                            loadedHandles[Path.GetFileNameWithoutExtension(dllName)] = handle;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine($"Failed to load {dllName}: {ex.Message}");
+                    }
+                }
+            }
+
+            if (loadedHandles.Count > 0)
+            {
+                DllImportResolver resolver = (libraryName, asm, searchPath) =>
+                {
+                    if (loadedHandles.TryGetValue(libraryName, out IntPtr handle))
+                    {
+                        return handle;
+                    }
+                    string nameWithoutExt = Path.GetFileNameWithoutExtension(libraryName);
+                    if (loadedHandles.TryGetValue(nameWithoutExt, out IntPtr handle2))
+                    {
+                        return handle2;
+                    }
+                    return IntPtr.Zero;
+                };
+
                 try
                 {
-                    NativeLibrary.Load(destinationPath);
+                    NativeLibrary.SetDllImportResolver(typeof(PhotinoWindow).Assembly, resolver);
                 }
-                catch (Exception ex)
+                catch { }
+
+                try
                 {
-                    Console.WriteLine($"Failed to load {dllName}: {ex.Message}");
+                    NativeLibrary.SetDllImportResolver(assembly, resolver);
                 }
+                catch { }
             }
         }
     }

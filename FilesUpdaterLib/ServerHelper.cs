@@ -34,32 +34,33 @@ namespace FilesUpdaterLib
 
             AutomaticDecompression = DecompressionMethods.None,
             AllowAutoRedirect = true,
-            SslOptions = new() {
-                EnabledSslProtocols = SslProtocols.Tls13 |SslProtocols.Tls12,
+            SslOptions = new()
+            {
+                EnabledSslProtocols = SslProtocols.Tls13 | SslProtocols.Tls12,
                 AllowTlsResume = true,
                 EncryptionPolicy = System.Net.Security.EncryptionPolicy.RequireEncryption,
                 RemoteCertificateValidationCallback = (sender, cert, chain, sslPolicyErrors) =>
-               {
-                   using var certificate = new X509Certificate2(cert);
+                {
+                    using var certificate = new X509Certificate2(cert);
 
-                   var valid = sslPolicyErrors == System.Net.Security.SslPolicyErrors.None && certificate.Verify();
+                    var valid = sslPolicyErrors == System.Net.Security.SslPolicyErrors.None && certificate.Verify();
 
-                   if (!valid)
-                   {
-                       Console.WriteLine();
-                       Console.WriteLine(AnsiColors.BrightRed + "=== Wrong Certificate Information ===" + AnsiColors.LightRed);
-                       Console.WriteLine($"Subject: {certificate.Subject}");
-                       Console.WriteLine($"Issuer: {certificate.Issuer}");
-                       Console.WriteLine($"Serial Number: {certificate.SerialNumber}");
-                       Console.WriteLine($"Thumbprint: {certificate.Thumbprint}");
-                       Console.WriteLine($"Not Before: {certificate.NotBefore}");
-                       Console.WriteLine($"Not After: {certificate.NotAfter}");
-                       Console.WriteLine($"Friendly Name: {certificate.FriendlyName}");
-                       Console.WriteLine($"Version: {certificate.Version}");
-                   }
+                    if (!valid)
+                    {
+                        Console.WriteLine();
+                        Console.WriteLine(AnsiColors.BrightRed + "=== Wrong Certificate Information ===" + AnsiColors.LightRed);
+                        Console.WriteLine($"Subject: {certificate.Subject}");
+                        Console.WriteLine($"Issuer: {certificate.Issuer}");
+                        Console.WriteLine($"Serial Number: {certificate.SerialNumber}");
+                        Console.WriteLine($"Thumbprint: {certificate.Thumbprint}");
+                        Console.WriteLine($"Not Before: {certificate.NotBefore}");
+                        Console.WriteLine($"Not After: {certificate.NotAfter}");
+                        Console.WriteLine($"Friendly Name: {certificate.FriendlyName}");
+                        Console.WriteLine($"Version: {certificate.Version}");
+                    }
 
-                   return valid;
-               }
+                    return valid;
+                }
             },
 
             EnableMultipleHttp3Connections = true,
@@ -150,12 +151,15 @@ namespace FilesUpdaterLib
 #if DEBUG
                     byte[] data = await res.Content.ReadAsByteArrayAsync();
 
-                    ConsoleHelper.WriteLine('\n' + AnsiColors.Pink + System.Text.Encoding.UTF8.GetString(data) + '\n');
-                    ConsoleHelper.WriteLine('\n' + AnsiColors.Pink + System.Text.Encoding.UTF8.GetString(ByteArrayExtensions.Decompress(data)) + '\n');
+                    var deCompressed = ByteArrayExtensions.Decompress(data);
+                    var reCompressed = ByteArrayExtensions.Compress(deCompressed);
 
-                    ConsoleHelper.WriteLine($"{AnsiColors.Pink}Compressed{AnsiColors.DarkGray}:{AnsiColors.Silver} " +  + data.Length);
-                    ConsoleHelper.WriteLine($"{AnsiColors.Pink}ReCompressed{AnsiColors.DarkGray}:{AnsiColors.Silver} " + ByteArrayExtensions.Compress(data).Length);
-                    ConsoleHelper.WriteLine($"{AnsiColors.Pink}DeCompressed{AnsiColors.DarkGray}:{AnsiColors.Silver} " + ByteArrayExtensions.Decompress(data).Length);
+                    ConsoleHelper.WriteLine('\n' + AnsiColors.Pink + System.Text.Encoding.UTF8.GetString(data) + '\n');
+                    ConsoleHelper.WriteLine('\n' + AnsiColors.Pink + System.Text.Encoding.UTF8.GetString(deCompressed) + '\n');
+
+                    ConsoleHelper.WriteLine($"{AnsiColors.Pink}Compressed{AnsiColors.DarkGray}:{AnsiColors.Silver} " + data.Length);
+                    ConsoleHelper.WriteLine($"{AnsiColors.Pink}ReCompressed{AnsiColors.DarkGray}:{AnsiColors.Silver} " + reCompressed.Length);
+                    ConsoleHelper.WriteLine($"{AnsiColors.Pink}DeCompressed{AnsiColors.DarkGray}:{AnsiColors.Silver} " + deCompressed.Length);
 #endif
 
                     if (res.StatusCode != HttpStatusCode.OK)
@@ -184,10 +188,9 @@ namespace FilesUpdaterLib
                 return await res.Content.ReadAsStreamAsync(ct);
             }
         }
-     
+
 
         private const int BufferSize = 81920 * 4;
-        private const int FileBufferSize = 8 * 1024 * 1024;
 
         public static async Task DownloadFileAsync(string relativePath, string outPath, FileStruct fs, int chunkSize, IProgress<long> progress = null, CancellationToken ct = default)
         {
@@ -201,86 +204,155 @@ namespace FilesUpdaterLib
             {
                 int totalChunks = (int)(fs.Size / chunkSize) + (fs.Size % chunkSize > 0 ? 1 : 0);
 
-                int retryCount = 0;
-                MemoryMappedFile mmf = null;
 
-                while (mmf == null)
+                if (totalChunks <= 1)
                 {
-                    try
+                    using (Stream networkStream = await GetStream(BaseUrl, relativePath, 0, ct))
+                    using (ZstandardStream decompressedStream = new ZstandardStream(networkStream, CompressionMode.Decompress, leaveOpen: false))
+                    using (FileStream fileStream = new FileStream(outPath, FileMode.Create, FileAccess.Write, FileShare.Read, BufferSize, useAsync: true))
                     {
-                        mmf = MemoryMappedFile.CreateFromFile(outPath, FileMode.OpenOrCreate, null, fs.Size);
-                    }
-                    catch (IOException) when (retryCount < 5)
-                    {
-                        retryCount++;
-                        ConsoleHelper.WriteLine(AnsiColors.Red + $"El archivo '{outPath}' está siendo utilizado por otra aplicación. Reintentando en 3 segundos... ({retryCount}/5)");
-                        await Task.Delay(3000, ct);
-                    }
-                }
+                        fileStream.SetLength(fs.Size);
 
-                using (mmf)
-                {
-                    if (totalChunks <= 1)
-                    {
-                        using (Stream networkStream = await GetStream(BaseUrl, relativePath, 0, ct))
+                        byte[] buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
+                        try
                         {
-                            await DecompressedChunkAsync(mmf, networkStream, 0, fs.Size, ct);
-                            progress?.Report(fs.Size);
+                            long totalRead = 0;
+
+                            while (totalRead < fs.Size)
+                            {
+                                int bufferFilled = 0;
+                                int bytesToRead = (int)Math.Min(BufferSize, fs.Size - totalRead);
+
+                                while (bufferFilled < bytesToRead)
+                                {
+                                    int readed = await decompressedStream.ReadAsync(
+                                        new Memory<byte>(buffer, bufferFilled, bytesToRead - bufferFilled), ct).ConfigureAwait(false);
+
+                                    if (readed == 0)
+                                        break;
+
+                                    bufferFilled += readed;
+                                }
+
+                                if (bufferFilled == 0)
+                                    break;
+
+                                await fileStream.WriteAsync(new ReadOnlyMemory<byte>(buffer, 0, bufferFilled), ct).ConfigureAwait(false);
+
+                                totalRead += bufferFilled;
+                                progress?.Report(bufferFilled);
+                            }
+                        }
+                        finally
+                        {
+                            ArrayPool<byte>.Shared.Return(buffer);
                         }
                     }
-                    else
+                }
+                else
+                {
+                    HashSet<int> pendingChunks = File.Exists(progressPath) ? BitMapStorage.LoadIndices(progressPath) : new(Enumerable.Range(0, totalChunks));
+
+                    int chunksAlreadyDone = totalChunks - pendingChunks.Count;
+
+                    if (chunksAlreadyDone > 0)
                     {
-                        using (SemaphoreSlim saveLock = new SemaphoreSlim(1, 1))
-                        {
-                            HashSet<int> pendingChunks = File.Exists(progressPath) ? BitMapStorage.LoadIndices(progressPath) : new(Enumerable.Range(0, totalChunks));
-
-                            int chunksAlreadyDone = totalChunks - pendingChunks.Count;
-
-                            if (chunksAlreadyDone > 0)
-                            {
-                                progress?.Report(Math.Min((long)chunksAlreadyDone * chunkSize, fs.Size));
-                            }
+                        progress?.Report(Math.Min((long)chunksAlreadyDone * chunkSize, fs.Size));
+                    }
 
 #if DEBUG
-                            ConsoleHelper.WriteLine($"{AnsiColors.DarkPurple}Downloading Chunks{AnsiColors.DarkGray}: {AnsiColors.White}" + PrettifyChunks(pendingChunks) + string.Join($"{AnsiColors.DarkGray}, {AnsiColors.White}", pendingChunks));
+                    ConsoleHelper.WriteLine($"{AnsiColors.DarkPurple}Downloading Chunks{AnsiColors.DarkGray}: {AnsiColors.White}" + PrettifyChunks(pendingChunks));
 #endif
 
-                            var parallelOptions = new ParallelOptions
+                    using (var fileStream = new FileStream(outPath, new FileStreamOptions
+                    {
+                        Mode = FileMode.OpenOrCreate,
+                        Access = FileAccess.Write,
+                        Share = FileShare.Read,
+                        Options = FileOptions.Asynchronous | FileOptions.RandomAccess
+                    }))
+                    using (ChunkedWriterHelper cwh = new ChunkedWriterHelper(fileStream, progressPath, pendingChunks, chunkSize, fs.Size))
+                    {
+                        fileStream.SetLength(fs.Size);
+
+                        var parallelOptions = new ParallelOptions
+                        {
+                            MaxDegreeOfParallelism = Math.Min(4, Environment.ProcessorCount),
+                            CancellationToken = ct
+                        };
+
+                        List<int> chunksToDownload = pendingChunks.ToList();
+
+                        var downloaderTask = Parallel.ForEachAsync(chunksToDownload, parallelOptions, async (index, ct) =>
+                        {
+                            long currentActualChunkSize = (index == totalChunks - 1) ? (fs.Size - ((long)index * chunkSize)) : chunkSize;
+                            long chunkOffset = (long)index * chunkSize;
+
+                            using (Stream networkStream = await GetStream(BaseUrl, relativePath, index, ct))
+                            using (ZstandardStream decompressedStream = new ZstandardStream(networkStream, CompressionMode.Decompress, leaveOpen: false))
                             {
-                                MaxDegreeOfParallelism = Math.Max(4, Environment.ProcessorCount),
-                            };
+                                int totalRead = 0;
 
-                            List<int> chunksToDownload = pendingChunks.ToList();
-
-                            var downloaderTask = Parallel.ForEachAsync(chunksToDownload, parallelOptions, async (i, ct) =>
-                            {
-                                long currentActualChunkSize = (i == totalChunks - 1) ? (fs.Size - ((long)i * chunkSize)) : chunkSize;
-                                long chunkOffset = (long)i * chunkSize;
-
-                                using (Stream networkStream = await GetStream(BaseUrl, relativePath, i, ct))
-                                using (ZstandardStream decompressedStream = new ZstandardStream(networkStream, CompressionMode.Decompress, leaveOpen: false))
+                                while (totalRead < currentActualChunkSize)
                                 {
-                                    await DecompressedChunkAsync(mmf, networkStream, chunkOffset, currentActualChunkSize, ct);
+                                    byte[] chunkBuffer = ArrayPool<byte>.Shared.Rent(BufferSize);
+                                    int bytesToRead = (int)Math.Min(BufferSize, currentActualChunkSize - totalRead);
+                                    int bufferFilled = 0;
+
+                                    try
+                                    {
+                                        while (bufferFilled < bytesToRead)
+                                        {
+                                            int readed = await decompressedStream.ReadAsync(chunkBuffer, bufferFilled, bytesToRead - bufferFilled, ct);
+
+                                            if (readed <= 0)
+                                                break;
+
+                                            bufferFilled += readed;
+                                        }
+
+                                        if (bufferFilled <= 0)
+                                        {
+                                            ArrayPool<byte>.Shared.Return(chunkBuffer);
+                                            break;
+                                        }
+
+                                        await cwh.WriteChunk(new ChunkedWriterHelper.ChunkPayload()
+                                        {
+                                            Buffer = chunkBuffer,
+                                            ChunkLength = currentActualChunkSize,
+                                            Index = index,
+                                            Length = bufferFilled,
+                                            Offset = totalRead
+                                        });
+
+                                        totalRead += bufferFilled;
+                                        progress?.Report(bufferFilled);
+                                    }
+                                    catch
+                                    {
+                                        ArrayPool<byte>.Shared.Return(chunkBuffer);
+                                        throw;
+                                    }
                                 }
+                            }
 
-                                progress?.Report(currentActualChunkSize);
+                        });
 
-                                await saveLock.WaitAsync(ct);
+                        var writerTask = cwh.StartWriter(downloaderTask, ct);
 
-                                try
-                                {
-                                    pendingChunks.Remove(i);
-
-                                    BitMapStorage.SaveProgress(progressPath, totalChunks, pendingChunks);
-                                }
-                                finally
-                                {
-                                    saveLock.Release();
-                                }
-                            });
+                        try
+                        {
+                            await downloaderTask;
+                        }
+                        finally
+                        {
+                            cwh.Complete();
+                            await writerTask;
                         }
                     }
                 }
+
 
                 try
                 {
@@ -332,18 +404,7 @@ namespace FilesUpdaterLib
             return sb.ToString();
         }
 
-        private static async Task DecompressedChunkAsync(MemoryMappedFile mmf, Stream compressedChunkStream, long chunkOffset, long expectedChunkSize, CancellationToken ct)
-        {
-            using ZstandardStream decompressedStream = new ZstandardStream(compressedChunkStream, CompressionMode.Decompress, leaveOpen: false);
-            using MemoryMappedViewStream viewStream = mmf.CreateViewStream(chunkOffset, expectedChunkSize, MemoryMappedFileAccess.ReadWrite);
-
-            await decompressedStream.CopyToAsync(viewStream, BufferSize, ct);
-
-            if (viewStream.Position != expectedChunkSize)
-                throw new InvalidDataException($"Chunk decompressed size mismatch. Offset={chunkOffset}, expected={expectedChunkSize}, actual={viewStream.Position}.");
-
-            viewStream.Flush();
-        }
+  
         /* 
          * private static async Task SaveStream(FileStream fileStream)
              { 
@@ -356,4 +417,3 @@ namespace FilesUpdaterLib
         */
     }
 }
-

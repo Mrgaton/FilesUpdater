@@ -5,6 +5,8 @@
   "updaterFile": true,
   "removeEmptyDirs": true,
   "installPath": "%public%\\Apps\\ExampleApp",
+
+  "excludedExtensionsComment": "Extensions must be with the dot",
   "excludedExtensions": [
     ".pdb"
   ],

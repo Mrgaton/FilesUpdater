@@ -258,7 +258,15 @@ namespace FilesUpdater
                 }
             });
 
-            WebUi.Init();
+            try
+            {
+                WebUi.Init();
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine(AnsiColors.Red + ex.ToString());
+                Thread.Sleep(-1);
+            }
         }
 
         private static bool IsDotNetRuntimeInstalled(string version)

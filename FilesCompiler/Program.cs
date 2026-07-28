@@ -16,7 +16,7 @@ namespace FilesCompiler
             //args = ["git", "C:\\Example\\Input", "https://example.com/example/repository.git"];
 #endif
 
-            Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.Normal;
+            Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.BelowNormal;
 
             if (args.Length > 0)
             {

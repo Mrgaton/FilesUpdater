@@ -32,7 +32,10 @@ namespace FilesUpdaterLib
             try
             {
                 long now = Environment.TickCount64;
-                if (!force && now - lastTitleUpdate < 200) return;
+
+                if (!force && now - lastTitleUpdate < 200)
+                    return;
+
                 lastTitleUpdate = now;
 
                 if (total > 0)
@@ -237,8 +240,19 @@ namespace FilesUpdaterLib
 
             retry:
 
+                long tryDownload = 0;
+
                 try
                 {
+                    Progress<long> progress = new Progress<long>((long downloadedDelta) => {
+                        Interlocked.Add(ref Downloaded, downloadedDelta);
+                        tryDownload += downloadedDelta;
+
+                        UpdateTitle(Downloaded, TotalToDownload);
+
+                        externalProgress.Report((DownloadedIndex, DownloadingIndex, AproxFileCount, Downloaded, TotalToDownload));
+                    });
+
                     string filePercent = Math.Round(AproxFileCount > 0 ? (DownloadingIndex / (double)AproxFileCount) * 100 : 100, 1).ToString("0.0");
 
                     Interlocked.Increment(ref DownloadingIndex);
@@ -261,23 +275,14 @@ namespace FilesUpdaterLib
 
                     if (remoteData.Size > config.ChunkSize)
                     {
-                        Progress<long> progress = new Progress<long>((long downloadedDelta) => {
-                            Interlocked.Add(ref Downloaded, downloadedDelta);
-
-                            UpdateTitle(Downloaded, TotalToDownload);
-
-                             externalProgress.Report((DownloadedIndex, DownloadingIndex,  AproxFileCount, Downloaded, TotalToDownload));
-                        });
-
                         await ServerHelper.DownloadFileAsync(file, filePath, remoteData, config.ChunkSize, progress, ct);
                     }
                     else
                     {
-                        await ServerHelper.DownloadFileAsync(file, filePath, remoteData, config.ChunkSize, ct: ct);
-
-                        Interlocked.Add(ref Downloaded, remoteData.Size);
-                        UpdateTitle(Downloaded, TotalToDownload);
+                        await ServerHelper.DownloadFileAsync(file, filePath, remoteData, config.ChunkSize, progress, ct);
                     }
+
+                    UpdateTitle(Downloaded, TotalToDownload);
 
 
                     if (isUpdaterFile)
@@ -333,6 +338,7 @@ namespace FilesUpdaterLib
                 }
                 catch (Exception ex)
                 {
+                    Interlocked.Add(ref Downloaded, tryDownload * -1);
                     Interlocked.Decrement(ref DownloadingIndex);
 
                     Console.WriteLine(AnsiColors.Red + "\nSomething went wrong retrying in " + (retryTimeSeconds++) + " seconds:");

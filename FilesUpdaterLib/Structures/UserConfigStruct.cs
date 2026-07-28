@@ -104,6 +104,16 @@ namespace FilesUpdaterLib
 
                 UserConfig = JsonSerializer.Deserialize(data, AppJsonContext.Default.UserConfigStruct);
 
+                foreach (var item in Utils.StaticExcludedDirectories)
+                {
+                    UserConfig.ExcludedDirectories.Add(item);
+                }
+
+                foreach (var item in Utils.StaticExcludedExtensions)
+                {
+                    UserConfig.ExcludedExtensions.Add(item);
+                }
+
                 if (UserConfig?.Env != null)
                 {
                     foreach (var e in UserConfig.Env)

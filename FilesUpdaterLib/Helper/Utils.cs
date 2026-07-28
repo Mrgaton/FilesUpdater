@@ -22,7 +22,6 @@ namespace FilesUpdaterLib
         //public static readonly bool DeleteEmptyDirectories = true;
 
         public static readonly string OutputFolder = "";
-        public static readonly string UnusedOutputFolder = ".upd";
         public static readonly string PackedExtension = ".upack";
         public static readonly string ProgressExtension = ".uprog";
 
@@ -259,8 +258,9 @@ namespace FilesUpdaterLib
                         return false;
 
                     int lastDotIndex = entry.FileName.LastIndexOf('.');
+                    var slice = entry.FileName.Slice(lastDotIndex).ToString();
 
-                    if (lastDotIndex != -1 && UserConfigLoader.UserConfig.ExcludedExtensions.Contains(entry.FileName.Slice(lastDotIndex).ToString()))
+                    if (lastDotIndex != -1 && UserConfigLoader.UserConfig.ExcludedExtensions.Contains(slice))
                         return false;
 
                     return true;
@@ -273,9 +273,9 @@ namespace FilesUpdaterLib
                     ? fullPath.Substring(directory.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
                     : Path.GetRelativePath(directory, fullPath);
 
-                if (relativePath.EndsWith(Utils.PackedExtension, StringComparison.OrdinalIgnoreCase))
+                if (relativePath.EndsWith(PackedExtension, StringComparison.OrdinalIgnoreCase))
                 {
-                    int packedExtIndex = relativePath.LastIndexOf(Utils.PackedExtension, StringComparison.OrdinalIgnoreCase);
+                    int packedExtIndex = relativePath.LastIndexOf(PackedExtension, StringComparison.OrdinalIgnoreCase);
 
                     if (packedExtIndex > 0)
                     {
@@ -331,7 +331,7 @@ namespace FilesUpdaterLib
         {
             //Quality de 9 a 4 ya es mas que suficiente para metadatos locales
 
-            using (var bs = new BrotliStream(s, new BrotliCompressionOptions() { Quality = 1, WindowLog = 24 }, leaveOpen: true))
+            using (var bs = new BrotliStream(s, new BrotliCompressionOptions() { Quality = 9, WindowLog = 24 }, leaveOpen: true))
             //using (var xs = new XorStream(bs, ByteArrayExtensions.DefaultKey))
             using (var bw = new BinaryWriter(bs, Encoding.UTF8))
             {
@@ -451,7 +451,7 @@ namespace FilesUpdaterLib
         {
             using (var compressedStream = new MemoryStream())
             {
-                using (var zc = new BrotliStream(compressedStream, new BrotliCompressionOptions() { Quality = 5, WindowLog = 24 }, leaveOpen: false))
+                using (var zc = new BrotliStream(compressedStream, new BrotliCompressionOptions() { Quality = 1, WindowLog = 24 }, leaveOpen: false))
                 {
                     zc.Write(data, 0, data.Length);
                 }
