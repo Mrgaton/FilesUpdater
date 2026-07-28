@@ -1,7 +1,8 @@
-﻿#define Parallel
+#define Parallel
 
 using FilesCompiler;
 using FilesUpdaterLib.Helper;
+using Microsoft.Extensions.Hosting;
 using System.Collections.Concurrent;
 using System.IO.Compression;
 using System.Text.Json;
@@ -42,7 +43,9 @@ namespace FilesUpdaterLib
 
 
             string tarjetPath = path ?? UserConfigLoader.UserConfig.InstallPath;
-            string outputPath = Path.Combine(tarjetPath, Utils.OutputFolder);
+            string folderName = new DirectoryInfo(tarjetPath).Name;
+
+            string outputPath = Path.Combine(Path.GetDirectoryName(tarjetPath), folderName + "UPD");
 
             if (!UserConfigLoader.Loaded)
                 Utils.ThrowNullConfig();
@@ -80,7 +83,7 @@ namespace FilesUpdaterLib
                 if (!File.Exists(filePath))
                 {
                     Console.WriteLine("Fatal error " + filePath + " not found.");
-                    return;
+                    throw new FileNotFoundException($"Fatal error: Target file '{filePath}' not found during compilation.", filePath);
                 }
 
                 Console.WriteLine("Hashing [" + relativePath + "]");
@@ -144,12 +147,7 @@ namespace FilesUpdaterLib
                 Utils.Serialize(fs, cs);
             }
 
-            JsonSerializerOptions jso = new JsonSerializerOptions()
-            {
-                TypeInfoResolver = new DefaultJsonTypeInfoResolver()
-            };
-
-            Console.WriteLine(JsonSerializer.Serialize(cs, jso));
+            Console.WriteLine(JsonSerializer.Serialize(cs, AppJsonContext.Default.ConfigStructure));
 
             //File.WriteAllBytes(structurePath, Utils.SerealizeJson(cs));
         }
@@ -197,21 +195,23 @@ namespace FilesUpdaterLib
             File.Delete(packedPath);
         }
 
-        private const int BufferSize = 81920 * 8;
+        private const int BufferSize = 1024 * 1024; // 1 MB buffer for maximum I/O throughput
 
         public static void ZStandardFile(string tarjetPath, string relativePath, bool poorQuality)
         {
             var sourceFile = Path.Combine(tarjetPath, relativePath);
+            long fileLength = new FileInfo(sourceFile).Length;
 
-            using (FileStream stream = new FileStream(sourceFile, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, FileOptions.RandomAccess))
+            long totalChunks = fileLength == 0 ? 1 : ((fileLength - 1) / Utils.ChunkSize) + 1;
+
+            Parallel.For(0, totalChunks, (long i) =>
             {
-                long chunks = (stream.Length / Utils.ChunkSize);
-
-                Parallel.For(0, chunks + 1, (long i) =>
+                using (FileStream chunkStream = new FileStream(sourceFile, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, FileOptions.SequentialScan))
                 {
-                    using (var vstream = new ChunkedViewStream(stream, i, Utils.ChunkSize))
+                    using (var vstream = new ChunkedViewStream(chunkStream, i, Utils.ChunkSize, leaveOpen: true))
                     {
-                        using (FileStream compressedStream = new FileStream(CreateChunkPath(tarjetPath, relativePath, (int)i), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None, BufferSize, FileOptions.SequentialScan))
+                        string chunkPath = CreateChunkPath(tarjetPath, relativePath, (int)i);
+                        using (FileStream compressedStream = new FileStream(chunkPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None, BufferSize, FileOptions.SequentialScan))
                         {
                             compressedStream.SetLength(0);
 
@@ -220,11 +220,10 @@ namespace FilesUpdaterLib
                             if (poorQuality)
                             {
                                 quality -= 10;
-                                quality = Math.Min(quality, 1);
+                                quality = Math.Max(quality, 1);
                             }
 
-                            Console.WriteLine("Compressing [" + sourceFile + "] L:" + quality);
-                            //Console.WriteLine("Compressing " + sourceFile + " with quality " + quality);
+                            Console.WriteLine($"Compressing [{sourceFile}] Chunk:{i} L:{quality}");
 
                             using (ZstandardStream zc = new ZstandardStream(compressedStream,
                                 new ZstandardCompressionOptions()
@@ -236,12 +235,12 @@ namespace FilesUpdaterLib
                                     TargetBlockSize = 131072,
                                 }, leaveOpen: false))
                             {
-                                vstream.CopyTo(zc);
+                                vstream.CopyTo(zc, BufferSize);
                             }
                         }
                     }
-                });
-            }
+                }
+            });
         }
 
         private static readonly string[] NonCompresableExt = [".zip", ".rar", ".7z", ".gz", ".bz2", ".xz", ".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tar.xz", ".txz", ".zst", ".br", ".jar", ".war", ".ear", ".epub", ".jpg", ".jpeg", ".webp", ".avif", ".heic", ".heif", ".jp2", ".j2k", ".mp4", ".m4v", ".mov", ".avi", ".mkv", ".webm", ".flv", ".mpg", ".mpeg", ".wmv", ".ogv", ".3gp", ".3g2", ".mp3", ".aac", ".m4a", ".ogg", ".oga", ".opus", ".flac", ".wma", ".png", ".m2ts"];

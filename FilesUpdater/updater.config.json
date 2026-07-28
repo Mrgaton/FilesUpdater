@@ -2,7 +2,7 @@
   "endpoint": "https://example.com/updates/",
   "netRuntime": "",
   "proyectName": "ExampleApp",
-  "updaterFile": "",
+  "updaterFile": true,
   "removeEmptyDirs": true,
   "installPath": "%public%\\Apps\\ExampleApp",
   "excludedExtensions": [

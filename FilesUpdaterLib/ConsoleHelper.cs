@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using static AnsiHelper;
 
 namespace FilesUpdaterLib
@@ -7,12 +7,12 @@ namespace FilesUpdaterLib
     {
         public static void WriteLine(string d)
         {
-            Console.WriteLine(AnsiColors.DarkGray + $"[{DateTime.Now.ToString("HH:mmmm:ss")}] " + d);
+            Console.WriteLine(AnsiColors.DarkGray + $"[{DateTime.Now.ToString("HH:mm:ss")}] " + d);
         }
 
         public static void Write(string d)
         {
-            Console.Write(AnsiColors.DarkGray + $"[{DateTime.Now.ToString("HH:mmmm:ss")}] " + d);
+            Console.Write(AnsiColors.DarkGray + $"[{DateTime.Now.ToString("HH:mm:ss")}] " + d);
         }
     }
 }

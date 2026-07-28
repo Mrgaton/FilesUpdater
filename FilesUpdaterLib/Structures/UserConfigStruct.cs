@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -9,6 +9,14 @@ using System.Threading.Tasks;
 
 namespace FilesUpdaterLib
 {
+    [JsonSourceGenerationOptions(WriteIndented = true)]
+    [JsonSerializable(typeof(UserConfigStruct))]
+    [JsonSerializable(typeof(ConfigStructure))]
+    [JsonSerializable(typeof(Dictionary<string, string>))]
+    public partial class AppJsonContext : JsonSerializerContext
+    {
+    }
+
     public class UserConfigStruct
     {
         [JsonPropertyName("endpoint")]
@@ -17,7 +25,7 @@ namespace FilesUpdaterLib
 
         [JsonPropertyName("netRuntime")]
 
-        public string NetRuntime = string.Empty;
+        public string NetRuntime { get; set; } = string.Empty;
 
         [JsonPropertyName("proyectName")]
         public string ProyectName { get; set; } = string.Empty;
@@ -42,10 +50,10 @@ namespace FilesUpdaterLib
 
 
         [JsonPropertyName("updaterFile")]
-        public string UpdaterFile { get; set; } = string.Empty; 
+        public bool UpdaterFile { get; set; } = true;
 
         [JsonPropertyName("removeEmptyDirs")]
-        public bool RemoveEmptyDirs = true;
+        public bool RemoveEmptyDirs { get; set; } = true;
 
         [JsonPropertyName("installPath")]
         public string InstallPath { get; set; }
@@ -60,10 +68,10 @@ namespace FilesUpdaterLib
         public HashSet<string> ExcludedDirectories { get; set; }
 
         [JsonPropertyName("shortCut")]
-        public bool Shortcut = true;
+        public bool Shortcut { get; set; } = true;
 
         [JsonPropertyName("specialExec")]
-        public bool SpecialExec = false;
+        public bool SpecialExec { get; set; } = false;
 
         [JsonPropertyName("env")]
         public Dictionary<string, string> Env { get; set; } 
@@ -94,11 +102,14 @@ namespace FilesUpdaterLib
                 if (data[0] != '{' && data[data.Length - 1] != '}')
                     throw new InvalidDataException("Invalid json");
 
-                UserConfig = JsonSerializer.Deserialize<UserConfigStruct>(data, new JsonSerializerOptions() { TypeInfoResolver = new DefaultJsonTypeInfoResolver()});
+                UserConfig = JsonSerializer.Deserialize(data, AppJsonContext.Default.UserConfigStruct);
 
-                foreach (var e in UserConfig.Env)
+                if (UserConfig?.Env != null)
                 {
-                    Environment.SetEnvironmentVariable(e.Key, e.Value);
+                    foreach (var e in UserConfig.Env)
+                    {
+                        Environment.SetEnvironmentVariable(e.Key, e.Value);
+                    }
                 }
 
                 Loaded = true;

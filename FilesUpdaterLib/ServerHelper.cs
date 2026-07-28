@@ -1,15 +1,18 @@
-﻿using FilesUpdaterLib.Helper;
+using FilesUpdaterLib.Helper;
 using Microsoft.Win32.SafeHandles;
 using System;
 using System.Buffers;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.IO.Compression;
+using System.IO.MemoryMappedFiles;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using static AnsiHelper;
@@ -24,12 +27,15 @@ namespace FilesUpdaterLib
             PooledConnectionLifetime = TimeSpan.FromMinutes(15),
             PooledConnectionIdleTimeout = TimeSpan.FromMinutes(2),
             MaxConnectionsPerServer = 256,
-
+            InitialHttp2StreamWindowSize = 8 * 1024 * 1024,
+            KeepAlivePingDelay = TimeSpan.FromSeconds(30),
+            KeepAlivePingTimeout = TimeSpan.FromSeconds(15),
+            ConnectTimeout = TimeSpan.FromSeconds(15),
 
             AutomaticDecompression = DecompressionMethods.None,
             AllowAutoRedirect = true,
             SslOptions = new() {
-                EnabledSslProtocols = SslProtocols.Tls13,
+                EnabledSslProtocols = SslProtocols.Tls13 |SslProtocols.Tls12,
                 AllowTlsResume = true,
                 EncryptionPolicy = System.Net.Security.EncryptionPolicy.RequireEncryption,
                 RemoteCertificateValidationCallback = (sender, cert, chain, sslPolicyErrors) =>
@@ -74,8 +80,12 @@ namespace FilesUpdaterLib
         })
         {
             DefaultRequestVersion = HttpVersion.Version20,
-            DefaultVersionPolicy = HttpVersionPolicy.RequestVersionExact,
-            DefaultRequestHeaders = { },
+            DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrHigher,
+            DefaultRequestHeaders =
+            {
+                { "User-Agent", "FilesUpdater/1.0" },
+                { "Accept-Encoding", "identity" }
+            },
             Timeout = TimeSpan.FromMinutes(10),
         };
 
@@ -161,7 +171,8 @@ namespace FilesUpdaterLib
 
         public static async Task<Stream> GetStream(string baseUrl, string relativePath, int chunk, CancellationToken ct = default)
         {
-            using (HttpRequestMessage req = new HttpRequestMessage(HttpMethod.Get, baseUrl + relativePath.Replace('\\', '/').Trim('/').ToLower() + '.' + chunk.ToString() + Utils.PackedExtension))
+            string url = $"{baseUrl}{relativePath.Replace('\\', '/').Trim('/')}.{chunk}{Utils.PackedExtension}".ToLower();
+            using (HttpRequestMessage req = new HttpRequestMessage(HttpMethod.Get, url))
             {
                 HttpResponseMessage res = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
 
@@ -190,183 +201,158 @@ namespace FilesUpdaterLib
             {
                 int totalChunks = (int)(fs.Size / chunkSize) + (fs.Size % chunkSize > 0 ? 1 : 0);
 
-                if (totalChunks <= 1)
-                {
-                    using (FileStream fileStream = new FileStream(outPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, FileBufferSize, FileOptions.SequentialScan))
-                    //using (MemoryStream fileStream = new MemoryStream())
-                    using (ZstandardStream compressionStream = new ZstandardStream(await GetStream(BaseUrl, relativePath, 0, ct), CompressionMode.Decompress, false))
-                    {
-                        fileStream.SetLength(fs.Size);
+                int retryCount = 0;
+                MemoryMappedFile mmf = null;
 
-                        await compressionStream.CopyToAsync(fileStream, BufferSize, ct);
-                        progress?.Report(fs.Size);
-                        //await SaveStream(fileStream);
+                while (mmf == null)
+                {
+                    try
+                    {
+                        mmf = MemoryMappedFile.CreateFromFile(outPath, FileMode.OpenOrCreate, null, fs.Size);
+                    }
+                    catch (IOException) when (retryCount < 5)
+                    {
+                        retryCount++;
+                        ConsoleHelper.WriteLine(AnsiColors.Red + $"El archivo '{outPath}' está siendo utilizado por otra aplicación. Reintentando en 3 segundos... ({retryCount}/5)");
+                        await Task.Delay(3000, ct);
                     }
                 }
-                else
+
+                using (mmf)
                 {
-                    using (SemaphoreSlim saveLock = new SemaphoreSlim(1, 1))
-                    using (FileStream fileStream = new FileStream(outPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 0, FileOptions.Asynchronous | FileOptions.RandomAccess))
-                    //using (MemoryStream fileStream = new MemoryStream())
+                    if (totalChunks <= 1)
                     {
-                        fileStream.SetLength(fs.Size);
-
-                        HashSet<int> pendingChunks = new(File.Exists(progressPath) ? BitMapStorage.LoadIndices(progressPath) : Enumerable.Range(0, totalChunks));
-
-                        int chunksAlreadyDone = totalChunks - pendingChunks.Count;
-
-                        if (chunksAlreadyDone > 0)
+                        using (Stream networkStream = await GetStream(BaseUrl, relativePath, 0, ct))
                         {
-                            progress?.Report(Math.Min((long)chunksAlreadyDone * chunkSize, fs.Size));
+                            await DecompressedChunkAsync(mmf, networkStream, 0, fs.Size, ct);
+                            progress?.Report(fs.Size);
                         }
+                    }
+                    else
+                    {
+                        using (SemaphoreSlim saveLock = new SemaphoreSlim(1, 1))
+                        {
+                            HashSet<int> pendingChunks = File.Exists(progressPath) ? BitMapStorage.LoadIndices(progressPath) : new(Enumerable.Range(0, totalChunks));
+
+                            int chunksAlreadyDone = totalChunks - pendingChunks.Count;
+
+                            if (chunksAlreadyDone > 0)
+                            {
+                                progress?.Report(Math.Min((long)chunksAlreadyDone * chunkSize, fs.Size));
+                            }
 
 #if DEBUG
-                        ConsoleHelper.WriteLine($"{AnsiColors.DarkPurple}Downloading Chunks{AnsiColors.DarkGray}: {AnsiColors.White}" + string.Join($"{AnsiColors.DarkGray}, {AnsiColors.White}", pendingChunks));
+                            ConsoleHelper.WriteLine($"{AnsiColors.DarkPurple}Downloading Chunks{AnsiColors.DarkGray}: {AnsiColors.White}" + PrettifyChunks(pendingChunks) + string.Join($"{AnsiColors.DarkGray}, {AnsiColors.White}", pendingChunks));
 #endif
 
-                        var parallelOptions = new ParallelOptions
-                        {
-                            MaxDegreeOfParallelism = Math.Max(6, Environment.ProcessorCount),
-                        };
-
-                        List<int> chunksToDownload = pendingChunks.ToList();
-
-                        await Parallel.ForEachAsync(chunksToDownload, parallelOptions, async (i, ct) =>
-                        {
-                            long currentActualChunkSize = (i == totalChunks - 1) ? (fs.Size - ((long)i * chunkSize)) : chunkSize; //If last chunk get last chunk size if not return chunk size
-                            long chunkOffset = (long)i * chunkSize;
-
-                            using (Stream networkStream = await GetStream(BaseUrl, relativePath, i, ct))
+                            var parallelOptions = new ParallelOptions
                             {
-                                //await networkStream.CopyToAsync(fileStream);
-                                await DecompressedChunkAsync(fileStream.SafeFileHandle, networkStream, chunkOffset, currentActualChunkSize, ct);
-                            }
+                                MaxDegreeOfParallelism = Math.Max(4, Environment.ProcessorCount),
+                            };
 
-                            progress?.Report(currentActualChunkSize);
+                            List<int> chunksToDownload = pendingChunks.ToList();
 
-                            await saveLock.WaitAsync(ct);
-
-                            try
+                            var downloaderTask = Parallel.ForEachAsync(chunksToDownload, parallelOptions, async (i, ct) =>
                             {
-                                pendingChunks.Remove(i);
+                                long currentActualChunkSize = (i == totalChunks - 1) ? (fs.Size - ((long)i * chunkSize)) : chunkSize;
+                                long chunkOffset = (long)i * chunkSize;
 
-                                BitMapStorage.SaveProgress(progressPath, totalChunks, pendingChunks);
-                            }
-                            finally
-                            {
-                                saveLock.Release();
-                            }
-                        });
+                                using (Stream networkStream = await GetStream(BaseUrl, relativePath, i, ct))
+                                using (ZstandardStream decompressedStream = new ZstandardStream(networkStream, CompressionMode.Decompress, leaveOpen: false))
+                                {
+                                    await DecompressedChunkAsync(mmf, networkStream, chunkOffset, currentActualChunkSize, ct);
+                                }
 
-                        //await SaveStream(fileStream);
+                                progress?.Report(currentActualChunkSize);
+
+                                await saveLock.WaitAsync(ct);
+
+                                try
+                                {
+                                    pendingChunks.Remove(i);
+
+                                    BitMapStorage.SaveProgress(progressPath, totalChunks, pendingChunks);
+                                }
+                                finally
+                                {
+                                    saveLock.Release();
+                                }
+                            });
+                        }
                     }
                 }
-            }
-            catch
-            {
+
                 try
                 {
-                    if (File.Exists(outPath))
-                        File.Delete(outPath);
+                    if (File.Exists(progressPath))
+                        File.Delete(progressPath);
                 }
                 catch { }
-
-                Console.WriteLine(AnsiColors.Red + "\nSomething went wrong while decoding data on " + relativePath);
-
+            }
+            catch (Exception ex)
+            {
+                ConsoleHelper.WriteLine(AnsiColors.Red + "\nError downloading data on " + relativePath + ": " + ex.Message);
                 throw;
             }
         }
-        private static async Task DecompressedChunkAsync(SafeFileHandle fileHandle, Stream compressedChunkStream, long chunkOffset, long expectedChunkSize, CancellationToken ct)
+
+
+        private static string PrettifyChunks(HashSet<int> chunks)
+        {
+            if (chunks.Count == 0)
+                return string.Empty;
+
+            var ordered = chunks.OrderBy(x => x).ToArray();
+            var sb = new StringBuilder();
+
+            int start = ordered[0];
+            int end = ordered[0];
+
+            for (int i = 1; i < ordered.Length; i++)
+            {
+                if (ordered[i] == end + 1)
+                {
+                    end = ordered[i];
+                }
+                else
+                {
+                    if (sb.Length > 0)
+                        sb.Append($"{AnsiColors.DarkGray}, {AnsiColors.White}");
+
+                    sb.Append(start == end ? $"{AnsiColors.Silver}{start.ToString()}" : $"{AnsiColors.Silver}{start}{AnsiColors.DarkGray}-{AnsiColors.Silver}{end}");
+                    start = end = ordered[i];
+                }
+            }
+
+            if (sb.Length > 0)
+                sb.Append($"{AnsiColors.DarkGray}, {AnsiColors.White}");
+
+            sb.Append(start == end ? $"{AnsiColors.Silver}{start.ToString()}" : $"{AnsiColors.Silver}{start}{AnsiColors.DarkGray}-{AnsiColors.Silver}{end}");
+
+            return sb.ToString();
+        }
+
+        private static async Task DecompressedChunkAsync(MemoryMappedFile mmf, Stream compressedChunkStream, long chunkOffset, long expectedChunkSize, CancellationToken ct)
         {
             using ZstandardStream decompressedStream = new ZstandardStream(compressedChunkStream, CompressionMode.Decompress, leaveOpen: false);
-            byte[] rented = ArrayPool<byte>.Shared.Rent(BufferSize);
-            long written = 0;
+            using MemoryMappedViewStream viewStream = mmf.CreateViewStream(chunkOffset, expectedChunkSize, MemoryMappedFileAccess.ReadWrite);
 
-            try
-            {
-                while (true)
-                {
-                    int bytesRead = await decompressedStream.ReadAsync(rented.AsMemory(0, rented.Length), ct);
+            await decompressedStream.CopyToAsync(viewStream, BufferSize, ct);
 
-                    if (bytesRead <= 0)
-                        break;
+            if (viewStream.Position != expectedChunkSize)
+                throw new InvalidDataException($"Chunk decompressed size mismatch. Offset={chunkOffset}, expected={expectedChunkSize}, actual={viewStream.Position}.");
 
-                    long remaining = expectedChunkSize - written;
-
-                    if (bytesRead > remaining)
-                        throw new InvalidDataException($"Chunk exceeded expected size. Offset={chunkOffset}, expected={expectedChunkSize}, written={written}, read={bytesRead}.");
-
-                    await RandomAccess.WriteAsync(fileHandle, rented.AsMemory(0, bytesRead), chunkOffset + written, ct);
-                    written += bytesRead;
-                }
-
-                if (written != expectedChunkSize)
-                    throw new InvalidDataException($"Chunk decompressed size mismatch. Offset={chunkOffset}, expected={expectedChunkSize}, actual={written}.");
-            }
-            finally
-            {
-                ArrayPool<byte>.Shared.Return(rented);
-
-                RandomAccess.FlushToDisk(fileHandle);
-            }
+            viewStream.Flush();
         }
-        /* private static CompressionAlgorithm GetAlg(long size)
-         {
-             if (UserConfigLoader.UserConfig.HighCompression)
-             {
-                 if (size < 20 * 1024 * 1024) //LZX for files smaller than 15 mb
-                 {
-                     return CompressionAlgorithm.LZX;
-                 }
-                 else if (size < 50 * 1024 * 1024) //XPRESS16K for files smaller than 75 mb
-                 {
-                     return CompressionAlgorithm.XPRESS16K;
-                 }
-                 else if (size < 100 * 1024 * 1024) //XPRESS8K for files smaller than 225 mb
-                 {
-                     return CompressionAlgorithm.XPRESS8K;
-                 }
-                 else if (size < 500 * 1024 * 1024)
-                 {
-                     return CompressionAlgorithm.XPRESS4K; //XPRESS4K for the rest of the files
-                 }
-                 else
-                 {
-                     return CompressionAlgorithm.NONE;
-                 }
-             }
-             else
-             {
-                 if (size < 10 * 1024 * 1024) //LZX for files smaller than 15 mb
-                 {
-                     return CompressionAlgorithm.LZX;
-                 }
-                 else if (size < 100 * 1024 * 1024) //XPRESS16K for files smaller than 75 mb
-                 {
-                     return CompressionAlgorithm.XPRESS16K;
-                 }
-                 else if (size < 200 * 1024 * 1024) //XPRESS8K for files smaller than 225 mb
-                 {
-                     return CompressionAlgorithm.XPRESS8K;
-                 }
-                 else if (size < 1000 * 1024 * 1024)
-                 {
-                     return CompressionAlgorithm.XPRESS4K; //XPRESS4K for the rest of the files
-                 }
-                 else
-                 {
-                     return CompressionAlgorithm.NONE;
-                 }
-             }
+        /* 
+         * private static async Task SaveStream(FileStream fileStream)
+             { 
+                 //debug check due to extreme rare exception
+                 return;
+                 await fileStream.FlushAsync();
 
-            private static async Task SaveStream(FileStream fileStream)
-         { 
-             //debug check due to extreme rare exception
-             return;
-             await fileStream.FlushAsync();
-
-             WOFCompressFile(fileStream.SafeFileHandle.DangerousGetHandle(), GetAlg(fileStream.Length));
-         }
+                 WOFCompressFile(fileStream.SafeFileHandle.DangerousGetHandle(), GetAlg(fileStream.Length));
+             }
         */
     }
 }

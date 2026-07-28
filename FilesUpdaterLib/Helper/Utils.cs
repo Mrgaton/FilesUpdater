@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
@@ -21,7 +21,8 @@ namespace FilesUpdaterLib
 
         //public static readonly bool DeleteEmptyDirectories = true;
 
-        public static readonly string OutputFolder = ".upd";
+        public static readonly string OutputFolder = "";
+        public static readonly string UnusedOutputFolder = ".upd";
         public static readonly string PackedExtension = ".upack";
         public static readonly string ProgressExtension = ".uprog";
 
@@ -29,7 +30,7 @@ namespace FilesUpdaterLib
 
         public static readonly string[] StaticExcludedExtensions = [ProgressExtension];
 
-        public static readonly string[] StaticExcludedDirectories = [Utils.OutputFolder, ".git"];
+        public static readonly string[] StaticExcludedDirectories = [".git"];
 
         public static readonly string[] StaticExcludedFiles = [
             ConfigFileName,
@@ -39,6 +40,11 @@ namespace FilesUpdaterLib
             CurrentFileName + ".pdb"
         ];
 
+        public static string GetUpdaterFileName()
+        {
+
+            return UserConfigLoader.UserConfig.ProyectName + "Updater.exe";
+        }
         public static string GetExecutablePath()
         {
             // Environment.ProcessPath is native cross-platform in modern .NET
@@ -263,7 +269,9 @@ namespace FilesUpdaterLib
 
             foreach (var fullPath in fullPathEnumerable)
             {
-                string relativePath = Path.GetRelativePath(directory, fullPath);
+                string relativePath = fullPath.Length > directory.Length && fullPath.StartsWith(directory, StringComparison.OrdinalIgnoreCase)
+                    ? fullPath.Substring(directory.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                    : Path.GetRelativePath(directory, fullPath);
 
                 if (relativePath.EndsWith(Utils.PackedExtension, StringComparison.OrdinalIgnoreCase))
                 {
@@ -323,7 +331,7 @@ namespace FilesUpdaterLib
         {
             //Quality de 9 a 4 ya es mas que suficiente para metadatos locales
 
-            using (var bs = new BrotliStream(s, new BrotliCompressionOptions() { Quality = 5, WindowLog = 24 }, leaveOpen: true))
+            using (var bs = new BrotliStream(s, new BrotliCompressionOptions() { Quality = 1, WindowLog = 24 }, leaveOpen: true))
             //using (var xs = new XorStream(bs, ByteArrayExtensions.DefaultKey))
             using (var bw = new BinaryWriter(bs, Encoding.UTF8))
             {

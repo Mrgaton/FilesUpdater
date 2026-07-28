@@ -1,4 +1,4 @@
-﻿using FilesUpdaterLib;
+using FilesUpdaterLib;
 using Photino.NET;
 using System;
 using System.Collections.Generic;
@@ -14,17 +14,13 @@ using System.Text.Json.Serialization.Metadata;
 
 namespace FilesUpdater
 {
-    internal class WebUi
+    internal partial class WebUi
     {
         public static string DataPath = Path.Combine(Path.GetTempPath(), "FilesUpdaterLauncher");
 
         public static IProgress<ProgressReport> Progress;
         public static PhotinoWindow Window { get; set; } = null;
 
-        private static JsonSerializerOptions jso = new JsonSerializerOptions()
-        {
-            TypeInfoResolver = new DefaultJsonTypeInfoResolver()
-        };
         public class ProgressReport
         {
             [JsonPropertyName("filesDownloaded")]
@@ -43,6 +39,12 @@ namespace FilesUpdater
             public long bytesToDownload { get; set; }
 
             public ProgressReport() { }
+        }
+
+        [JsonSerializable(typeof(ProgressReport))]
+        [JsonSerializable(typeof(Dictionary<string, string>))]
+        internal partial class WebUiJsonContext : JsonSerializerContext
+        {
         }
 
         public static void Init()
@@ -64,6 +66,11 @@ namespace FilesUpdater
 
                 if (!uiInited)
                 {
+                    if (UserConfigLoader.UserConfig == null)
+                    {
+                        return;
+                    }
+
                     string title = UserConfigLoader.UserConfig.UiTitle ?? UserConfigLoader.UserConfig.ProyectName;
                     Window.SetMinimized(false);
                     Window.SetTitle(title);
@@ -74,12 +81,12 @@ namespace FilesUpdater
                         { "sizeProgressBarColor", UserConfigLoader.UserConfig.UiSizeProgressBarColor },
                         { "filesProgressBarColor", UserConfigLoader.UserConfig.UiFilesProgressBarColor },
                         { "backgroundColor", UserConfigLoader.UserConfig.UiBackgroundColor }
-                    }, jso));
+                    }, WebUiJsonContext.Default.DictionaryStringString));
 
                     uiInited = true;
                 }
 
-                Window.SendWebMessage(JsonSerializer.Serialize(report, jso));
+                Window.SendWebMessage(JsonSerializer.Serialize(report, WebUiJsonContext.Default.ProgressReport));
             });
 
             LoadUI();

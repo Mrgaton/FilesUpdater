@@ -16,7 +16,7 @@ using File = System.IO.File;
 
 namespace FilesUpdater
 {
-    internal static class Program
+    internal static class ProgramOld
     {
 
         //Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force;Write-Host 'Installing WinGet to resolve dependencies...';Install-PackageProvider -Name NuGet -Force | Out-Null;Install-Module -Name Microsoft.WinGet.Client -Force -Repository PSGallery | Out-Null;Repair-WinGetPackageManager;
@@ -46,10 +46,11 @@ namespace FilesUpdater
                 return false;
             }
         }
-
-        [STAThread]
-        public static void Main(string[] args)
-        {
+    }
+}
+        //[STAThread]
+        //public static void NotMain(string[] args)
+        //{
             /* Stopwatch sw = new Stopwatch();
 
              for (int i = 0; i< 3; i++)
@@ -82,7 +83,7 @@ namespace FilesUpdater
 
 
 
-        checkNet:
+        //checkNet:
 
             /*if (!CheckNet())
             {
@@ -115,7 +116,7 @@ namespace FilesUpdater
             AnsiHelper.InitConsle();*/
 
             
-            Task.Factory.StartNew(async () =>
+            /*Task.Factory.StartNew(async () =>
             {
                 UserConfigLoader.LoadFrom(Encoding.UTF8.GetString(Resources.updater_config)); // Replace("UserConfig","config")
 
@@ -435,4 +436,4 @@ namespace FilesUpdater
         }
 
     }
-}
+} */

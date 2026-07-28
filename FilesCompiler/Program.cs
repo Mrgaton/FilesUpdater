@@ -1,4 +1,4 @@
-﻿using FilesUpdaterLib;
+using FilesUpdaterLib;
 using Photino.NET;
 using System.Diagnostics;
 
@@ -16,7 +16,7 @@ namespace FilesCompiler
             //args = ["git", "C:\\Example\\Input", "https://example.com/example/repository.git"];
 #endif
 
-            Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.Idle;
+            Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.Normal;
 
             if (args.Length > 0)
             {

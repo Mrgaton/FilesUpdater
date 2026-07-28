@@ -124,7 +124,7 @@ namespace FilesUpdaterLib
                 {
                     string filePath = Path.Combine(UserConfigLoader.UserConfig.InstallPath, file.Key);
 
-                    if (string.Equals(file.Key, UserConfigLoader.UserConfig.UpdaterFile, StringComparison.OrdinalIgnoreCase) && string.Equals(filePath, Utils.ExecutablePath, StringComparison.OrdinalIgnoreCase))
+                    if (UserConfigLoader.UserConfig.UpdaterFile && string.Equals(file.Key, Utils.GetUpdaterFileName(), StringComparison.OrdinalIgnoreCase) && string.Equals(filePath, Utils.ExecutablePath, StringComparison.OrdinalIgnoreCase))
                     {
                         string tempPath = Path.GetTempFileName();
                         File.Move(Utils.ExecutablePath, tempPath, true);

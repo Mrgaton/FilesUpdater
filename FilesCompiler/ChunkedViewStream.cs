@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 
 namespace FilesUpdaterLib.Helper
@@ -11,8 +11,7 @@ namespace FilesUpdaterLib.Helper
     {
         private readonly Stream _rootStream;
         private readonly long _absoluteStart;
-        private readonly long _absoluteEnd;
-        private readonly long _chunkSize;
+        private readonly long _effectiveLength;
         private readonly bool _leaveOpen;
         private long _localPos; // 0-based position within the chunk
 
@@ -31,11 +30,19 @@ namespace FilesUpdaterLib.Helper
             if (chunkSizeBytes <= 0) throw new ArgumentOutOfRangeException(nameof(chunkSizeBytes), "Chunk size must be positive.");
 
             _rootStream = rootStream;
-            _chunkSize = chunkSizeBytes;
             _absoluteStart = chunkIndex * chunkSizeBytes;
-            _absoluteEnd = _absoluteStart + chunkSizeBytes;
             _localPos = 0;
             _leaveOpen = leaveOpen;
+
+            long rootLength = rootStream.Length;
+            if (_absoluteStart >= rootLength)
+            {
+                _effectiveLength = 0;
+            }
+            else
+            {
+                _effectiveLength = Math.Min(chunkSizeBytes, rootLength - _absoluteStart);
+            }
         }
 
         // --- Essential Stream Overrides ---
@@ -43,7 +50,7 @@ namespace FilesUpdaterLib.Helper
         public override bool CanRead => _rootStream.CanRead;
         public override bool CanSeek => _rootStream.CanSeek;
         public override bool CanWrite => _rootStream.CanWrite;
-        public override long Length => _chunkSize;
+        public override long Length => _effectiveLength;
 
         public override long Position
         {
@@ -51,19 +58,17 @@ namespace FilesUpdaterLib.Helper
             set
             {
                 if (value < 0) throw new ArgumentOutOfRangeException(nameof(value), "Position cannot be negative.");
-                // Note: Streams allow seeking past the end (subsequent writes extend the file), 
-                // but here we strictly cap it to the chunk size for safety.
-                if (value > _chunkSize) value = _chunkSize;
+                if (value > _effectiveLength) value = _effectiveLength;
                 _localPos = value;
             }
         }
 
         public override int Read(byte[] buffer, int offset, int count)
         {
-            if (_localPos >= _chunkSize) return 0; // End of chunk
+            if (_localPos >= _effectiveLength) return 0; // End of chunk
 
             // Don't read past the end of the chunk
-            long remaining = _chunkSize - _localPos;
+            long remaining = _effectiveLength - _localPos;
             int bytesToRead = (int)Math.Min(count, remaining);
 
             // LOCKING is mandatory because _rootStream.Position is shared state.
@@ -78,19 +83,12 @@ namespace FilesUpdaterLib.Helper
 
         public override void Write(byte[] buffer, int offset, int count)
         {
-            if (_localPos >= _chunkSize)
+            if (_localPos >= _effectiveLength)
                 throw new IOException("Cannot write past the end of the chunk.");
 
             // Don't write past the end of the chunk
-            long remaining = _chunkSize - _localPos;
+            long remaining = _effectiveLength - _localPos;
             int bytesToWrite = (int)Math.Min(count, remaining);
-
-            // Optional: Fail hard if data is too big, rather than truncating silently
-            if (bytesToWrite < count)
-            {
-                // Uncomment next line if you prefer an error over truncation
-                // throw new IOException($"Attempt to write {count} bytes exceeds chunk remaining size of {remaining}.");
-            }
 
             lock (_rootStream)
             {
@@ -112,7 +110,7 @@ namespace FilesUpdaterLib.Helper
                     newPos = _localPos + offset;
                     break;
                 case SeekOrigin.End:
-                    newPos = _chunkSize + offset;
+                    newPos = _effectiveLength + offset;
                     break;
                 default:
                     throw new ArgumentException("Invalid SeekOrigin");

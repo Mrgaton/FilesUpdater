@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -8,21 +8,151 @@
     <ApplicationIcon>app.ico</ApplicationIcon>
     <PublishAot>True</PublishAot>
     <PublishTrimmed>True</PublishTrimmed>
+    <PublishDir>$(MSBuildProjectDirectory)\bin\Publish\</PublishDir>
 
- <ServerGarbageCollection>true</ServerGarbageCollection>
-  <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
-  <PlatformTarget>x64</PlatformTarget>
-  <LangVersion>preview</LangVersion>
+    <ServerGarbageCollection>true</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
+    <PlatformTarget>x64</PlatformTarget>
+    <LangVersion>preview</LangVersion>
   </PropertyGroup>
 
-  <ItemGroup>
-    <None Remove="Photino.Native.dll" />
-    <None Remove="WebView2Loader.dll" />
-  </ItemGroup>
+  <!-- Embed native DLLs into assembly as EmbeddedResources without duplicate identifiers -->
+  <Target Name="EmbedNativeDlls" BeforeTargets="AssignTargetPaths;GenerateResources">
+    <ItemGroup>
+      <_RawNativeDlls Include="@(ReferenceCopyLocalPaths)" Condition="('%(FileName)' == 'Photino.Native' Or '%(FileName)' == 'WebView2Loader') And '%(Extension)' == '.dll'" />
+      <_WinNativeDlls Include="@(_RawNativeDlls)" Condition="$([System.String]::Copy('%(FullPath)').Contains('win-x64'))" />
+    </ItemGroup>
+    <RemoveDuplicates Inputs="@(_WinNativeDlls)">
+      <Output TaskParameter="Filtered" ItemName="_UniqueNativeDlls" />
+    </RemoveDuplicates>
+    <ItemGroup>
+      <EmbeddedResource Include="@(_UniqueNativeDlls)" LogicalName="%(FileName)%(Extension)" />
+    </ItemGroup>
+  </Target>
 
-  <ItemGroup>
-    <Compile Include="..\..\..\CSharp Shared\MessageBox.cs" Link="MessageBox.cs" />
-  </ItemGroup>
+  <!-- Auto-generate NativeDllLoader module initializer to extract, load, and resolve DLLs for Photino.NET -->
+  <Target Name="GenerateNativeDllLoader" BeforeTargets="BeforeCompile">
+    <PropertyGroup>
+      <_NativeLoaderFile>$(IntermediateOutputPath)NativeDllLoader.g.cs</_NativeLoaderFile>
+    </PropertyGroup>
+    <ItemGroup>
+      <_CodeLines Remove="@(_CodeLines)" />
+      <_CodeLines Include="namespace FilesUpdater.Generated" />
+      <_CodeLines Include="{" />
+      <_CodeLines Include="    internal static class NativeDllLoader" />
+      <_CodeLines Include="    {" />
+      <_CodeLines Include="        [System.Runtime.InteropServices.DllImport(&quot;kernel32.dll&quot;%2C CharSet = System.Runtime.InteropServices.CharSet.Unicode%2C SetLastError = true)]" />
+      <_CodeLines Include="        private static extern bool SetDllDirectory(string lpPathName)%3B" />
+      <_CodeLines Include="        [System.Runtime.InteropServices.DllImport(&quot;kernel32.dll&quot;%2C CharSet = System.Runtime.InteropServices.CharSet.Unicode%2C SetLastError = true)]" />
+      <_CodeLines Include="        private static extern System.IntPtr AddDllDirectory(string NewDirectory)%3B" />
+      <_CodeLines Include="        [System.Runtime.InteropServices.DllImport(&quot;kernel32.dll&quot;%2C SetLastError = true)]" />
+      <_CodeLines Include="        private static extern bool SetDefaultDllDirectories(uint DirectoryFlags)%3B" />
+      <_CodeLines Include="        [System.Runtime.InteropServices.DllImport(&quot;kernel32.dll&quot;%2C CharSet = System.Runtime.InteropServices.CharSet.Unicode%2C SetLastError = true)]" />
+      <_CodeLines Include="        private static extern System.IntPtr LoadLibraryEx(string lpLibFileName%2C System.IntPtr hFile%2C uint dwFlags)%3B" />
+      <_CodeLines Include="        [System.Runtime.InteropServices.DllImport(&quot;kernel32.dll&quot;%2C CharSet = System.Runtime.InteropServices.CharSet.Unicode%2C SetLastError = true)]" />
+      <_CodeLines Include="        private static extern System.IntPtr CreateFile(string lpFileName%2C uint dwDesiredAccess%2C uint dwShareMode%2C System.IntPtr lpSecurityAttributes%2C uint dwCreationDisposition%2C uint dwFlagsAndAttributes%2C System.IntPtr hTemplateFile)%3B" />
+      <_CodeLines Include="        [System.Runtime.InteropServices.DllImport(&quot;kernel32.dll&quot;%2C SetLastError = true)]" />
+      <_CodeLines Include="        private static extern System.IntPtr GetStdHandle(int nStdHandle)%3B" />
+      <_CodeLines Include="        [System.Runtime.InteropServices.DllImport(&quot;kernel32.dll&quot;%2C SetLastError = true)]" />
+      <_CodeLines Include="        private static extern bool SetStdHandle(int nStdHandle%2C System.IntPtr hHandle)%3B" />
+      <_CodeLines Include="        [System.Runtime.CompilerServices.ModuleInitializer]" />
+      <_CodeLines Include="        internal static void Init()" />
+      <_CodeLines Include="        {" />
+      <_CodeLines Include="            try" />
+      <_CodeLines Include="            {" />
+      <_CodeLines Include="                try" />
+      <_CodeLines Include="                {" />
+      <_CodeLines Include="                    System.IntPtr outH = GetStdHandle(-11)%3B" />
+      <_CodeLines Include="                    if (outH == System.IntPtr.Zero || outH == new System.IntPtr(-1))" />
+      <_CodeLines Include="                    {" />
+      <_CodeLines Include="                        System.IntPtr nulH = CreateFile(&quot;NUL&quot;%2C 0x40000000%2C 0x00000001 | 0x00000002%2C System.IntPtr.Zero%2C 3%2C 0%2C System.IntPtr.Zero)%3B" />
+      <_CodeLines Include="                        if (nulH != System.IntPtr.Zero &amp;&amp; nulH != new System.IntPtr(-1))" />
+      <_CodeLines Include="                        {" />
+      <_CodeLines Include="                            SetStdHandle(-11%2C nulH)%3B" />
+      <_CodeLines Include="                            SetStdHandle(-12%2C nulH)%3B" />
+      <_CodeLines Include="                        }" />
+      <_CodeLines Include="                    }" />
+      <_CodeLines Include="                }" />
+      <_CodeLines Include="                catch {}" />
+      <_CodeLines Include="                string targetFolder = System.IO.Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData)%2C &quot;FilesUpdaterNativeDlls&quot;)%3B" />
+      <_CodeLines Include="                System.IO.Directory.CreateDirectory(targetFolder)%3B" />
+      <_CodeLines Include="                try" />
+      <_CodeLines Include="                {" />
+      <_CodeLines Include="                    SetDefaultDllDirectories(0x00001400)%3B" />
+      <_CodeLines Include="                    AddDllDirectory(targetFolder)%3B" />
+      <_CodeLines Include="                    SetDllDirectory(targetFolder)%3B" />
+      <_CodeLines Include="                }" />
+      <_CodeLines Include="                catch {}" />
+      <_CodeLines Include="                var assembly = typeof(NativeDllLoader).Assembly%3B" />
+      <_CodeLines Include="                string[] dlls = new[] { &quot;WebView2Loader.dll&quot;%2C &quot;Photino.Native.dll&quot; }%3B" />
+      <_CodeLines Include="                var loadedHandles = new System.Collections.Generic.Dictionary&lt;string%2C System.IntPtr&gt;(System.StringComparer.OrdinalIgnoreCase)%3B" />
+      <_CodeLines Include="                foreach (string dllName in dlls)" />
+      <_CodeLines Include="                {" />
+      <_CodeLines Include="                    string destPath = System.IO.Path.Combine(targetFolder%2C dllName)%3B" />
+      <_CodeLines Include="                    string resName = System.Linq.Enumerable.FirstOrDefault(assembly.GetManifestResourceNames()%2C r =&gt; r.EndsWith(dllName%2C System.StringComparison.OrdinalIgnoreCase))%3B" />
+      <_CodeLines Include="                    if (resName != null)" />
+      <_CodeLines Include="                    {" />
+      <_CodeLines Include="                        try" />
+      <_CodeLines Include="                        {" />
+      <_CodeLines Include="                            using var stream = assembly.GetManifestResourceStream(resName)%3B" />
+      <_CodeLines Include="                            if (stream != null)" />
+      <_CodeLines Include="                            {" />
+      <_CodeLines Include="                                bool needWrite = !System.IO.File.Exists(destPath) || new System.IO.FileInfo(destPath).Length != stream.Length%3B" />
+      <_CodeLines Include="                                if (needWrite)" />
+      <_CodeLines Include="                                {" />
+      <_CodeLines Include="                                    using var fileStream = System.IO.File.Create(destPath)%3B" />
+      <_CodeLines Include="                                    stream.CopyTo(fileStream)%3B" />
+      <_CodeLines Include="                                }" />
+      <_CodeLines Include="                            }" />
+      <_CodeLines Include="                        }" />
+      <_CodeLines Include="                        catch {}" />
+      <_CodeLines Include="                    }" />
+      <_CodeLines Include="                    if (System.IO.File.Exists(destPath))" />
+      <_CodeLines Include="                    {" />
+      <_CodeLines Include="                        System.IntPtr handle = LoadLibraryEx(destPath%2C System.IntPtr.Zero%2C 0x00000008)%3B" />
+      <_CodeLines Include="                        if (handle == System.IntPtr.Zero)" />
+      <_CodeLines Include="                        {" />
+      <_CodeLines Include="                            System.Runtime.InteropServices.NativeLibrary.TryLoad(destPath%2C out handle)%3B" />
+      <_CodeLines Include="                        }" />
+      <_CodeLines Include="                        if (handle != System.IntPtr.Zero)" />
+      <_CodeLines Include="                        {" />
+      <_CodeLines Include="                            loadedHandles[dllName] = handle%3B" />
+      <_CodeLines Include="                            loadedHandles[System.IO.Path.GetFileNameWithoutExtension(dllName)] = handle%3B" />
+      <_CodeLines Include="                        }" />
+      <_CodeLines Include="                    }" />
+      <_CodeLines Include="                }" />
+      <_CodeLines Include="                System.Runtime.InteropServices.DllImportResolver resolver = (libraryName%2C asm%2C searchPath) =&gt;" />
+      <_CodeLines Include="                {" />
+      <_CodeLines Include="                    if (loadedHandles.TryGetValue(libraryName%2C out System.IntPtr handle))" />
+      <_CodeLines Include="                    {" />
+      <_CodeLines Include="                        return handle%3B" />
+      <_CodeLines Include="                    }" />
+      <_CodeLines Include="                    if (loadedHandles.TryGetValue(System.IO.Path.GetFileNameWithoutExtension(libraryName)%2C out System.IntPtr handle2))" />
+      <_CodeLines Include="                    {" />
+      <_CodeLines Include="                        return handle2%3B" />
+      <_CodeLines Include="                    }" />
+      <_CodeLines Include="                    return System.IntPtr.Zero%3B" />
+      <_CodeLines Include="                }%3B" />
+      <_CodeLines Include="                try { System.Runtime.InteropServices.NativeLibrary.SetDllImportResolver(typeof(Photino.NET.PhotinoWindow).Assembly%2C resolver)%3B } catch {}" />
+      <_CodeLines Include="                try { System.Runtime.InteropServices.NativeLibrary.SetDllImportResolver(assembly%2C resolver)%3B } catch {}" />
+      <_CodeLines Include="            }" />
+      <_CodeLines Include="            catch {}" />
+      <_CodeLines Include="        }" />
+      <_CodeLines Include="    }" />
+      <_CodeLines Include="}" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(_NativeLoaderFile)" Overwrite="true" Lines="@(_CodeLines)" />
+    <ItemGroup>
+      <Compile Include="$(_NativeLoaderFile)" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Exclude Photino.Native.dll and WebView2Loader.dll from publish output folder -->
+  <Target Name="RemoveNativeDllsFromPublish" AfterTargets="ComputeFilesToPublish">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(FileName)' == 'Photino.Native' Or '%(FileName)' == 'WebView2Loader'" />
+    </ItemGroup>
+  </Target>
 
   <ItemGroup>
     <Content Include="app.ico" />
@@ -32,6 +162,13 @@
     <PackageReference Include="Photino.Native" Version="4.0.22" />
     <PackageReference Include="Photino.NET" Version="4.0.16" />
     <PackageReference Include="securifybv.ShellLink" Version="0.1.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <TrimmerRootAssembly Include="FilesUpdater" RootMode="All" />
+    <TrimmerRootAssembly Include="FilesUpdaterLib" RootMode="All" />
+    <TrimmerRootAssembly Include="Photino.NET" RootMode="All" />
+    <TrimmerRootAssembly Include="securifybv.ShellLink" RootMode="All" />
   </ItemGroup>
 
   <ItemGroup>
@@ -54,7 +191,7 @@
   </ItemGroup>
 
   <Target Name="PostBuild" AfterTargets="Publish">
-    <Exec Condition="'$(UpxExecutable)' != ''" Command="&quot;$(UpxExecutable)&quot; --best &quot;$(TargetDir)\native\$(AssemblyName).exe&quot;" />
+    <Exec Condition="'$(UpxExecutable)' != ''" Command="&quot;$(UpxExecutable)&quot; --force --best &quot;$(PublishDir)$(AssemblyName).exe&quot;" />
   </Target>
 
 </Project>

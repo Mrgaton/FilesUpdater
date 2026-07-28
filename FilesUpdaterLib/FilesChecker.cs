@@ -1,4 +1,4 @@
-﻿using FilesUpdaterLib.Helper;
+using FilesUpdaterLib.Helper;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -26,16 +26,25 @@ namespace FilesUpdaterLib
 
         
         //private static Random rand = new Random();
-        private static void UpdateTitle(long downloaded = 0, long total = 0)
+        private static long lastTitleUpdate = 0;
+        private static void UpdateTitle(long downloaded = 0, long total = 0, bool force = false)
         {
-            if (total > 0)
+            try
             {
-                Console.Title = UserConfigLoader.UserConfig.ProyectName + "Updater downloaded " + Utils.ByteSizeToString(downloaded) + " / " + Utils.ByteSizeToString(total);
+                long now = Environment.TickCount64;
+                if (!force && now - lastTitleUpdate < 200) return;
+                lastTitleUpdate = now;
+
+                if (total > 0)
+                {
+                    Console.Title = UserConfigLoader.UserConfig.ProyectName + "Updater downloaded " + Utils.ByteSizeToString(downloaded) + " / " + Utils.ByteSizeToString(total);
+                }
+                else
+                {
+                    Console.Title = UserConfigLoader.UserConfig.ProyectName + "Updater starting";
+                }
             }
-            else
-            {
-                Console.Title = UserConfigLoader.UserConfig.ProyectName + "Updater starting";
-            }
+            catch { }
         }
 
         private static long TotalToDownload = 0;
@@ -50,7 +59,7 @@ namespace FilesUpdaterLib
         {
             //if (!UserConfigLoader.UserConfig.Loaded) Utils.ThrowNullConfig();
 
-            UpdateTitle();
+            UpdateTitle(0, 0, true);
 
             if (!Directory.Exists(LocalConfigFolder))
                 Directory.CreateDirectory(LocalConfigFolder);
@@ -68,7 +77,7 @@ namespace FilesUpdaterLib
 
             Utils.ChunkSize = config.ChunkSize;
 
-            Console.SetCursorPosition(0, Console.CursorTop);
+            try { Console.SetCursorPosition(0, Console.CursorTop); } catch { }
             ConsoleHelper.WriteLine(AnsiColors.LightGray + '[' + AnsiColors.Silver + "Info" + AnsiColors.LightGray + ']' + AnsiColors.Orange + " Starting checks\n");
 
             bool configExist = File.Exists(LocalConfigPath);
@@ -96,7 +105,7 @@ namespace FilesUpdaterLib
             if (LocalConfig.Files == null)
                 LocalConfig.Files = new ConcurrentDictionary<string, FileStruct>();
 
-            Utils.RemoveUnmatchingFiles(UserConfigLoader.UserConfig.InstallPath, new(config.Files.Select(kvp => kvp.Key)));
+            Utils.RemoveUnmatchingFiles(UserConfigLoader.UserConfig.InstallPath, new(config.Files.Select(kvp => kvp.Key), StringComparer.OrdinalIgnoreCase));
             Utils.DeleteEmptyDirectories(UserConfigLoader.UserConfig.InstallPath);
 
             /*if (Utils.RemoveUnmatchingFiles(config.Files.Select(kvp => kvp.Key), UserConfigLoader.UserConfig.InstallPath) > 0)
@@ -110,19 +119,51 @@ namespace FilesUpdaterLib
 #if DEBUG
             int threads = 1;
 #else
-            int threads = Math.Min(Environment.ProcessorCount * 3, 32);
+            int threads = Math.Max(Environment.ProcessorCount * 2, 8);
 #endif
 
-            UpdateTitle(Downloaded, TotalToDownload);
+            UpdateTitle(Downloaded, TotalToDownload, true);
 
             TotalToDownload = config.Files.Values.Sum(f => f.Size);
 
             AproxFileCount = config.Files.Count;
 
+            long netBytesRequired = 0;
+            foreach (var keyPair in config.Files)
+            {
+                string filePath = Path.Combine(UserConfigLoader.UserConfig.InstallPath, keyPair.Key);
+                FileInfo fi = new FileInfo(filePath);
+                if (!fi.Exists)
+                {
+                    netBytesRequired += keyPair.Value.Size;
+                }
+                else if (fi.Length < keyPair.Value.Size)
+                {
+                    netBytesRequired += (keyPair.Value.Size - fi.Length);
+                }
+            }
+
+            try
+            {
+                string root = Path.GetPathRoot(Path.GetFullPath(UserConfigLoader.UserConfig.InstallPath));
+                if (!string.IsNullOrEmpty(root))
+                {
+                    DriveInfo drive = new DriveInfo(root);
+                    if (drive.AvailableFreeSpace < netBytesRequired)
+                    {
+                        throw new IOException($"Espacio insuficiente en disco. Se requieren {Utils.ByteSizeToString(netBytesRequired)} adicionales, pero solo hay {Utils.ByteSizeToString(drive.AvailableFreeSpace)} libres en el disco.");
+                    }
+                }
+            }
+            catch (ArgumentException) { }
+
             using var autoSaveCts = new CancellationTokenSource();
             Task autoSaveTask = AutoSaveLoopAsync(autoSaveCts.Token);
 
-            await Parallel.ForEachAsync(config.Files.OrderByDescending(f => f.Value.Size), new ParallelOptions { MaxDegreeOfParallelism = threads, CancellationToken = CancellationToken.None }, async (keyPair, ct) =>
+            KeyValuePair<string, FileStruct>[] filesArray = config.Files.ToArray();
+            Array.Sort(filesArray, (a, b) => b.Value.Size.CompareTo(a.Value.Size));
+
+            await Parallel.ForEachAsync(filesArray, new ParallelOptions { MaxDegreeOfParallelism = threads, CancellationToken = CancellationToken.None }, async (keyPair, ct) =>
             {
                 string file = keyPair.Key;
                 string filePath = Path.Combine(UserConfigLoader.UserConfig.InstallPath, file);
@@ -145,6 +186,8 @@ namespace FilesUpdaterLib
                 {
                     Interlocked.Decrement(ref AproxFileCount);
                     Interlocked.Add(ref TotalToDownload, -remoteData.Size);
+
+                    externalProgress.Report((DownloadedIndex, DownloadingIndex, AproxFileCount, Downloaded, TotalToDownload));
                     return; 
                 }
 
@@ -154,7 +197,7 @@ namespace FilesUpdaterLib
 
                     if (info.Exists && info.Length == remoteData.Size)
                     {
-                        ulong hash = XXH3Hasher.Hash(filePath);
+                        ulong hash = XXH3Hasher.Hash(filePath, remoteData.Size);
 
                         if (hash == remoteData.Hash)
                         {
@@ -176,7 +219,7 @@ namespace FilesUpdaterLib
 
                 //Interlocked.Add(ref TotalToDownload, remoteData.Size);
 
-                bool isUpdaterFile = string.Equals(file, UserConfigLoader.UserConfig.UpdaterFile, StringComparison.OrdinalIgnoreCase);
+                bool isUpdaterFile = string.Equals(file, Utils.GetUpdaterFileName(), StringComparison.OrdinalIgnoreCase);
 
                 bool updaterOnInstallPath = isUpdaterFile && string.Equals(Path.GetFullPath(filePath), Path.GetFullPath(Utils.ExecutablePath), StringComparison.OrdinalIgnoreCase);
 
@@ -208,6 +251,14 @@ namespace FilesUpdaterLib
 
                     externalProgress.Report((DownloadedIndex, DownloadingIndex, AproxFileCount, Downloaded, TotalToDownload));
 
+                    if (info.Exists && info.Length > remoteData.Size)
+                    {
+                        using (FileStream fs = File.Open(filePath, FileMode.Open, FileAccess.Write))
+                        {
+                            fs.SetLength(remoteData.Size);
+                        }
+                    }
+
                     if (remoteData.Size > config.ChunkSize)
                     {
                         Progress<long> progress = new Progress<long>((long downloadedDelta) => {
@@ -215,7 +266,7 @@ namespace FilesUpdaterLib
 
                             UpdateTitle(Downloaded, TotalToDownload);
 
-                            externalProgress.Report((DownloadedIndex, DownloadingIndex,  AproxFileCount, Downloaded, TotalToDownload));
+                             externalProgress.Report((DownloadedIndex, DownloadingIndex,  AproxFileCount, Downloaded, TotalToDownload));
                         });
 
                         await ServerHelper.DownloadFileAsync(file, filePath, remoteData, config.ChunkSize, progress, ct);
@@ -276,7 +327,7 @@ namespace FilesUpdaterLib
 
                     ConsoleHelper.WriteLine(AnsiColors.Green + "Fixed " +
                         AnsiColors.LightGray + '[' +
-                        AnsiColors.BrightGreen + Math.Round(AproxFileCount > 0 ? (DownloadingIndex / (double)AproxFileCount) * 100 : 100, 1).ToString("0.0") + '%' +
+                        AnsiColors.BrightGreen + Math.Round(AproxFileCount > 0 ? (Downloaded / (double)TotalToDownload) * 100 : 100, 1).ToString("0.0") + '%' +
                         AnsiColors.LightGray + "] " +
                         AnsiColors.Silver + file);
                 }
