@@ -1,13 +1,11 @@
-using Microsoft.Extensions.Logging;
 using System;
 using System.Buffers;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
-using System.Text;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
+using static AnsiHelper;
 
 namespace FilesUpdaterLib.Helper
 {
@@ -18,19 +16,21 @@ namespace FilesUpdaterLib.Helper
         private long _chunkSize;
         private const long MemoryLimit = 256 * 1024 * 1024;
         private int _channelCapacity;
-        private HashSet<int> _pendingChunks;
+        private HashSet<int> _completedChunks;
         private string _progressPath;
-        private  Channel<ChunkPayload> _channel;
+        private string _relativePath;
+        private Channel<ChunkPayload> _channel;
         private bool _disposed;
         private bool _leaveOpen;
         public readonly record struct ChunkPayload(int Index, long Offset, byte[] Buffer, int Length, long ChunkLength);
-        public ChunkedWriterHelper(Stream stream, string progressPath, HashSet<int> pendingChunks, long chunkSize, long totalSize, bool leaveOpen = false)
+        public ChunkedWriterHelper(Stream stream, string progressPath, HashSet<int> completedChunks, long chunkSize, long totalSize, string relativePath = "", bool leaveOpen = false)
         {
             _stream = stream;
             _progressPath = progressPath;
+            _relativePath = string.IsNullOrEmpty(relativePath) ? Path.GetFileName(progressPath).Replace(Utils.ProgressExtension, "") : relativePath;
             _chunks = (int)Math.Ceiling((double)totalSize / chunkSize);
             _chunkSize = chunkSize;
-            _pendingChunks = pendingChunks;
+            _completedChunks = completedChunks;
             _channelCapacity = Math.Max((int)(MemoryLimit / chunkSize), 1);
             _leaveOpen = leaveOpen;
 
@@ -42,7 +42,7 @@ namespace FilesUpdaterLib.Helper
             });
         }
 
-        public async Task WriteChunk(ChunkPayload cp )
+        public async Task WriteChunk(ChunkPayload cp)
         {
             ThrowIfDisposed();
 
@@ -65,8 +65,17 @@ namespace FilesUpdaterLib.Helper
                     if (chunk.Offset + chunk.Length >= chunk.ChunkLength)
                     {
                         await _stream.FlushAsync();
-                        _pendingChunks.Remove(chunk.Index);
-                        BitMapStorage.SaveProgress(_progressPath, _chunks, _pendingChunks);
+                        _completedChunks.Add(chunk.Index);
+                        BitMapStorage.SaveProgress(_progressPath, _chunks, _completedChunks);
+
+                        ConsoleHelper.WriteLine(AnsiColors.Cyan + "Chunked " +
+                            AnsiColors.LightGray + '[' +
+                            AnsiColors.BrightCyan + $"{chunk.Index + 1}/{_chunks}" +
+                            AnsiColors.LightGray + "] " +
+                            AnsiColors.LightGray + '[' +
+                            AnsiColors.BrightCyan + Utils.ByteSizeToString(chunk.ChunkLength) +
+                            AnsiColors.LightGray + "] " +
+                            AnsiColors.Silver + _relativePath);
                     }
                 }
 

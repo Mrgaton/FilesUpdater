@@ -1,11 +1,10 @@
-using System;
+using Microsoft.Win32;
+using ShellLink;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
-using System.Threading.Tasks;
-using Microsoft.Win32;
-using ShellLink;
+using System.Text;
 
 namespace FilesUpdater.Platforms;
 
@@ -291,5 +290,133 @@ public sealed class WindowsPlatformService : IPlatformService
         MOVEFILE_WRITE_THROUGH = 0x8,
         MOVEFILE_CREATE_HARDLINK = 0x10,
         MOVEFILE_FAIL_IF_NOT_TRACKABLE = 0x20
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool AllocConsole();
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetConsoleWindow();
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool SetConsoleCtrlHandler(ConsoleCtrlDelegate? handler, bool add);
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetSystemMenu(IntPtr hWnd, bool bRevert);
+
+    [DllImport("user32.dll")]
+    private static extern bool DeleteMenu(IntPtr hMenu, uint uPosition, uint uFlags);
+
+    private delegate bool ConsoleCtrlDelegate(int ctrlType);
+    private static ConsoleCtrlDelegate? _ctrlHandler;
+    private static bool _consoleInitialized = false;
+
+    private const int SW_HIDE = 0;
+    private const int SW_SHOW = 5;
+    private const int SW_RESTORE = 9;
+    private const uint SC_CLOSE = 0xF060;
+    private const uint MF_BYCOMMAND = 0x00000000;
+
+    public void HideConsole()
+    {
+        IntPtr hWnd = GetConsoleWindow();
+        if (hWnd != IntPtr.Zero && IsWindowVisible(hWnd))
+        {
+            ShowWindow(hWnd, SW_HIDE);
+        }
+    }
+
+    public void ShowConsole()
+    {
+        IntPtr hWnd = GetConsoleWindow();
+        if (hWnd == IntPtr.Zero)
+        {
+            AllocConsole();
+            hWnd = GetConsoleWindow();
+            EnsureConsoleStreams(hWnd);
+        }
+        else
+        {
+            ShowWindow(hWnd, SW_RESTORE);
+            EnsureConsoleStreams(hWnd);
+        }
+
+        AnsiHelper.InitConsle();
+    }
+
+    public void ToggleConsole()
+    {
+        IntPtr hWnd = GetConsoleWindow();
+        if (hWnd == IntPtr.Zero)
+        {
+            ShowConsole();
+        }
+        else if (IsWindowVisible(hWnd))
+        {
+            ShowWindow(hWnd, SW_HIDE);
+        }
+        else
+        {
+            ShowWindow(hWnd, SW_RESTORE);
+            AnsiHelper.InitConsle();
+        }
+    }
+
+    public bool IsConsoleVisible()
+    {
+        IntPtr hWnd = GetConsoleWindow();
+        return hWnd != IntPtr.Zero && IsWindowVisible(hWnd);
+    }
+
+    private static void EnsureConsoleStreams(IntPtr hWnd)
+    {
+        if (_consoleInitialized)
+            return;
+
+        try
+        {
+            Console.OutputEncoding = Encoding.UTF8;
+            Console.InputEncoding = Encoding.UTF8;
+
+            var stdOut = new StreamWriter(Console.OpenStandardOutput(), Encoding.UTF8) { AutoFlush = true };
+            Console.SetOut(stdOut);
+            var stdErr = new StreamWriter(Console.OpenStandardError(), Encoding.UTF8) { AutoFlush = true };
+            Console.SetError(stdErr);
+            var stdIn = new StreamReader(Console.OpenStandardInput(), Encoding.UTF8);
+            Console.SetIn(stdIn);
+
+            if (hWnd != IntPtr.Zero)
+            {
+                IntPtr hMenu = GetSystemMenu(hWnd, false);
+                if (hMenu != IntPtr.Zero)
+                {
+                    DeleteMenu(hMenu, SC_CLOSE, MF_BYCOMMAND);
+                }
+            }
+
+            _ctrlHandler = (ctrlType) =>
+            {
+                if (ctrlType == 2) // CTRL_CLOSE_EVENT
+                {
+                    IntPtr handle = GetConsoleWindow();
+                    if (handle != IntPtr.Zero)
+                    {
+                        ShowWindow(handle, SW_HIDE);
+                    }
+                    return true;
+                }
+                return false;
+            };
+            SetConsoleCtrlHandler(_ctrlHandler, true);
+        }
+        catch { }
+
+        _consoleInitialized = true;
     }
 }

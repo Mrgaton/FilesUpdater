@@ -1,27 +1,16 @@
 using System;
 using System.IO;
 
-namespace FilesUpdaterLib.Helper
+namespace FilesCompiler
 {
-    /// <summary>
-    /// A wrapper stream that restricts access to a specific segment (chunk) of a root stream.
-    /// Thread-safe for sharing a single Root Stream across multiple ChunkViews.
-    /// </summary>
     public class ChunkedViewStream : Stream
     {
         private readonly Stream _rootStream;
         private readonly long _absoluteStart;
         private readonly long _effectiveLength;
         private readonly bool _leaveOpen;
-        private long _localPos; // 0-based position within the chunk
+        private long _localPos;
 
-        /// <summary>
-        /// Creates a virtual stream restricted to a specific chunk index.
-        /// </summary>
-        /// <param name="rootStream">The underlying stream (must be Seekable).</param>
-        /// <param name="chunkIndex">The zero-based index of the chunk.</param>
-        /// <param name="chunkSizeBytes">The fixed size of each chunk in bytes.</param>
-        /// <param name="leaveOpen">If true, disposing this stream does not close the root stream.</param>
         public ChunkedViewStream(Stream rootStream, long chunkIndex, long chunkSizeBytes, bool leaveOpen = true)
         {
             if (rootStream == null) throw new ArgumentNullException(nameof(rootStream));
@@ -45,8 +34,6 @@ namespace FilesUpdaterLib.Helper
             }
         }
 
-        // --- Essential Stream Overrides ---
-
         public override bool CanRead => _rootStream.CanRead;
         public override bool CanSeek => _rootStream.CanSeek;
         public override bool CanWrite => _rootStream.CanWrite;
@@ -65,17 +52,20 @@ namespace FilesUpdaterLib.Helper
 
         public override int Read(byte[] buffer, int offset, int count)
         {
-            if (_localPos >= _effectiveLength) return 0; // End of chunk
+            return Read(buffer.AsSpan(offset, count));
+        }
 
-            // Don't read past the end of the chunk
+        public override int Read(Span<byte> buffer)
+        {
+            if (_localPos >= _effectiveLength) return 0;
+
             long remaining = _effectiveLength - _localPos;
-            int bytesToRead = (int)Math.Min(count, remaining);
+            int bytesToRead = (int)Math.Min(buffer.Length, remaining);
 
-            // LOCKING is mandatory because _rootStream.Position is shared state.
             lock (_rootStream)
             {
                 _rootStream.Seek(_absoluteStart + _localPos, SeekOrigin.Begin);
-                int bytesRead = _rootStream.Read(buffer, offset, bytesToRead);
+                int bytesRead = _rootStream.Read(buffer.Slice(0, bytesToRead));
                 _localPos += bytesRead;
                 return bytesRead;
             }
@@ -83,17 +73,21 @@ namespace FilesUpdaterLib.Helper
 
         public override void Write(byte[] buffer, int offset, int count)
         {
+            Write(buffer.AsSpan(offset, count));
+        }
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
             if (_localPos >= _effectiveLength)
                 throw new IOException("Cannot write past the end of the chunk.");
 
-            // Don't write past the end of the chunk
             long remaining = _effectiveLength - _localPos;
-            int bytesToWrite = (int)Math.Min(count, remaining);
+            int bytesToWrite = (int)Math.Min(buffer.Length, remaining);
 
             lock (_rootStream)
             {
                 _rootStream.Seek(_absoluteStart + _localPos, SeekOrigin.Begin);
-                _rootStream.Write(buffer, offset, bytesToWrite);
+                _rootStream.Write(buffer.Slice(0, bytesToWrite));
                 _localPos += bytesToWrite;
             }
         }
@@ -116,7 +110,7 @@ namespace FilesUpdaterLib.Helper
                     throw new ArgumentException("Invalid SeekOrigin");
             }
 
-            Position = newPos; // Uses the logic in the Position setter
+            Position = newPos;
             return _localPos;
         }
 

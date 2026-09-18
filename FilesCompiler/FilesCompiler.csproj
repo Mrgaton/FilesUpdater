@@ -11,13 +11,10 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="..\..\..\CSharp Shared\AnsiHelper.cs" Link="Shared\AnsiHelper.cs" />
     <Compile Include="..\..\..\CSharp Shared\Crc32CAlgorithm.cs" Link="Shared\Crc32CAlgorithm.cs" />
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Photino.Native" Version="4.0.22" />
-    <PackageReference Include="Photino.NET" Version="4.0.16" />
     <PackageReference Include="System.Drawing.Common" Version="9.0.8" />
     <PackageReference Include="ZstdSharp.Port" Version="0.8.6" />
   </ItemGroup>

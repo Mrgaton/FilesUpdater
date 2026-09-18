@@ -1,11 +1,12 @@
+#nullable enable
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.IO.Compression;
 using System.IO.Enumeration;
-using System.Linq;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using static AnsiHelper;
 
@@ -46,16 +47,15 @@ namespace FilesUpdaterLib
         }
         public static string GetExecutablePath()
         {
-            // Environment.ProcessPath is native cross-platform in modern .NET
             var path = Environment.ProcessPath;
-        
+
             if (string.IsNullOrEmpty(path))
                 throw new Exception("Could not determine the executable path.");
-            
+
             return path;
         }
 
-        
+
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
         private static extern bool MoveFileEx(string lpExistingFileName, string lpNewFileName, int dwFlags);
 
@@ -66,7 +66,7 @@ namespace FilesUpdaterLib
 
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
             {
-                if (!MoveFileEx(path, null, 0x4)) 
+                if (!MoveFileEx(path, null, 0x4))
                 {
                     throw new Win32Exception(Marshal.GetLastWin32Error());
                 }
@@ -95,7 +95,7 @@ namespace FilesUpdaterLib
             {
                 RecurseSubdirectories = true,
                 IgnoreInaccessible = true,
-                AttributesToSkip = FileAttributes.ReparsePoint, // Evita bucles simbólicos
+                AttributesToSkip = FileAttributes.ReparsePoint,
                 ReturnSpecialDirectories = false
             };
 
@@ -106,44 +106,19 @@ namespace FilesUpdaterLib
                 },
                 enumerationOptions)
             {
-                //ShouldRecursePredicate = (ref FileSystemEntry entry) => !UserConfigLoader.UserConfig.ExcludedDirectories.Contains(entry.FileName.ToString()),
-
                 ShouldRecursePredicate = (ref FileSystemEntry entry) =>
                 {
-                    foreach (var excludedDir in UserConfigLoader.UserConfig.ExcludedDirectories)
-                    {
-                        if (entry.FileName.Equals(excludedDir.AsSpan(), StringComparison.OrdinalIgnoreCase))
-                            return false;
-                    }
-
-                    return true;
+                    string relativeDir = Path.GetRelativePath(rootDir, entry.ToFullPath());
+                    return PathFilterEngine.Current.ShouldRecurseDirectory(relativeDir);
                 },
 
                 ShouldIncludePredicate = (ref FileSystemEntry entry) =>
                 {
                     if (entry.IsDirectory)
-                        return false; // Solo nos interesan los archivos
+                        return false;
 
-                    // Evita Path.Get... para un rendimiento marginalmente mayor dentro del predicado
-                    var fileName = entry.FileName;
-
-                    foreach(var excludedFile in UserConfigLoader.UserConfig.ExcludedFiles)
-                    {
-                        if (fileName.Equals(excludedFile.AsSpan(), StringComparison.OrdinalIgnoreCase))
-                            return false;
-                    }
-
-                    int lastDotIndex = fileName.LastIndexOf('.');
-
-                    if (lastDotIndex != -1)
-                    {
-                        var extension = fileName.Slice(lastDotIndex);
-
-                        if (UserConfigLoader.UserConfig.ExcludedExtensions.Contains(extension.ToString()))
-                            return false;
-                    }
-
-                    return true;
+                    string relativePath = Path.GetRelativePath(rootDir, entry.ToFullPath());
+                    return PathFilterEngine.Current.ShouldIncludeFile(relativePath);
                 }
             };
 
@@ -229,8 +204,8 @@ namespace FilesUpdaterLib
         }*/
 
         public static int RemoveUnmatchingFiles(
-        string directory,
-        HashSet<string> validRelativePaths)
+            string directory,
+            HashSet<string> validRelativePaths)
         {
             int filesRemoved = 0;
 
@@ -247,23 +222,18 @@ namespace FilesUpdaterLib
                 enumerationOptions)
             {
                 ShouldRecursePredicate = (ref FileSystemEntry entry) =>
-                    !UserConfigLoader.UserConfig.ExcludedDirectories.Contains(entry.FileName.ToString()),
+                {
+                    string relativeDir = Path.GetRelativePath(directory, entry.ToFullPath());
+                    return PathFilterEngine.Current.ShouldRecurseDirectory(relativeDir);
+                },
 
                 ShouldIncludePredicate = (ref FileSystemEntry entry) =>
                 {
                     if (entry.IsDirectory)
                         return false;
 
-                    if (UserConfigLoader.UserConfig.ExcludedFiles.Contains(entry.FileName.ToString()))
-                        return false;
-
-                    int lastDotIndex = entry.FileName.LastIndexOf('.');
-                    var slice = entry.FileName.Slice(lastDotIndex).ToString();
-
-                    if (lastDotIndex != -1 && UserConfigLoader.UserConfig.ExcludedExtensions.Contains(slice))
-                        return false;
-
-                    return true;
+                    string relativePath = Path.GetRelativePath(directory, entry.ToFullPath());
+                    return PathFilterEngine.Current.ShouldIncludeFile(relativePath);
                 }
             };
 
@@ -286,7 +256,8 @@ namespace FilesUpdaterLib
                     }
                 }
 
-                //if (!validRelativePaths.Any(x => string.Equals(x, relativePath, StringComparison.OrdinalIgnoreCase)))
+                if (PathFilterEngine.Current.IsPathExcluded(relativePath))
+                    continue;
 
                 if (!validRelativePaths.Contains(relativePath))
                 {
@@ -295,13 +266,10 @@ namespace FilesUpdaterLib
                     try
                     {
                         File.Delete(fullPath);
-
                         filesRemoved++;
                     }
-                    catch (IOException ex)
+                    catch (IOException)
                     {
-                        // Opcional: Loggear errores si el archivo está bloqueado, etc.
-                        // Console.WriteLine($"Error deleting {fullPath}: {ex.Message}");
                     }
                 }
             }
@@ -309,44 +277,102 @@ namespace FilesUpdaterLib
             return filesRemoved;
         }
 
-        public static void DeleteEmptyDirectories(string rootDir)
+        public static void DeleteEmptyDirectories(string rootDir, string? baseDir = null)
         {
+            baseDir ??= rootDir;
+
+            if (!Directory.Exists(rootDir))
+                return;
+
             foreach (var dir in Directory.EnumerateDirectories(rootDir))
             {
-                if (UserConfigLoader.UserConfig.ExcludedDirectories.Contains(Path.GetFileName(dir)))
+                string relativeDir = Path.GetRelativePath(baseDir, dir);
+
+                if (PathFilterEngine.Current.IsDirectoryProtected(relativeDir))
                     continue;
 
-                DeleteEmptyDirectories(dir);
+                DeleteEmptyDirectories(dir, baseDir);
 
                 try
                 {
-                    Directory.Delete(dir);
+                    if (Directory.Exists(dir) && !PathFilterEngine.Current.IsDirectoryProtected(relativeDir))
+                    {
+                        Directory.Delete(dir);
+                    }
                 }
                 catch (IOException) { }
                 catch (UnauthorizedAccessException) { }
             }
         }
 
-        public static void Serialize(Stream s, ConfigStructure c)
+        public static void Serialize(Stream s, ConfigStructure c, ECDsa? ecdsa)
         {
-            //Quality de 9 a 4 ya es mas que suficiente para metadatos locales
-
-            using (var bs = new BrotliStream(s, new BrotliCompressionOptions() { Quality = 9, WindowLog = 24 }, leaveOpen: true))
-            //using (var xs = new XorStream(bs, ByteArrayExtensions.DefaultKey))
-            using (var bw = new BinaryWriter(bs, Encoding.UTF8))
+            using var ms = new MemoryStream();
+            using (var zs = new ZstandardStream(ms, new ZstandardCompressionOptions { Quality = 10, AppendChecksum = true }, leaveOpen: true))
+            using (var bw = new BinaryWriter(zs, Encoding.UTF8))
             {
                 c.Encode(bw);
             }
+
+            byte[] compressedData = ms.ToArray();
+            byte[] signature = new byte[64];
+
+            if (ecdsa != null)
+            {
+                signature = ecdsa.SignData(compressedData, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+                if (signature.Length != 64)
+                {
+                    throw new CryptographicException($"Signature must be 64 bytes in IEEE P1363 format, but got {signature.Length} bytes.");
+                }
+            }
+
+            s.Write(signature, 0, 64);
+            s.Write(compressedData, 0, compressedData.Length);
         }
 
-        public static ConfigStructure Deserialize(Stream s)
+        public static ConfigStructure Deserialize(Stream s, bool requireSignature = false)
         {
-            //Console.WriteLine(new StreamReader(s).ReadToEnd());
+            byte[] signature = new byte[64];
+            s.ReadExactly(signature, 0, 64);
 
-            //using (var xs = new XorStream(s, ByteArrayExtensions.DefaultKey))
-            using (var bs = new BrotliStream(s, CompressionMode.Decompress, leaveOpen: true))
-            using (var br = new BinaryReader(bs, Encoding.UTF8))
+            bool isSigned = false;
+            for (int i = 0; i < 64; i++)
             {
+                if (signature[i] != 0)
+                {
+                    isSigned = true;
+                    break;
+                }
+            }
+
+            ECDsa? verifyKey = UserConfigLoader.UserConfig?.EcdsaKey;
+
+            if (requireSignature && !isSigned)
+            {
+                throw new InvalidDataException("Invalid config signature: snapshot is unsigned but signature is required.");
+            }
+
+            if (verifyKey != null && isSigned)
+            {
+                using var ms = new MemoryStream();
+                s.CopyTo(ms);
+                byte[] payload = ms.ToArray();
+
+                bool valid = verifyKey.VerifyData(payload, signature, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+                if (!valid)
+                {
+                    throw new InvalidDataException("Invalid config signature");
+                }
+
+                ms.Position = 0;
+                using var zs = new ZstandardStream(ms, CompressionMode.Decompress, leaveOpen: true);
+                using var br = new BinaryReader(zs, Encoding.UTF8);
+                return ConfigStructure.Decode(br);
+            }
+            else
+            {
+                using var zs = new ZstandardStream(s, CompressionMode.Decompress, leaveOpen: true);
+                using var br = new BinaryReader(zs, Encoding.UTF8);
                 return ConfigStructure.Decode(br);
             }
         }
@@ -447,11 +473,11 @@ namespace FilesUpdaterLib
 
     public static class ByteArrayExtensions
     {
-        public static byte[] Compress(this byte[] data)
+        public static byte[] Compress(this byte[] data, int quality = 1)
         {
             using (var compressedStream = new MemoryStream())
             {
-                using (var zc = new BrotliStream(compressedStream, new BrotliCompressionOptions() { Quality = 1, WindowLog = 24 }, leaveOpen: false))
+                using (var zc = new ZstandardStream(compressedStream, new ZstandardCompressionOptions() { Quality = quality }, leaveOpen: false))
                 {
                     zc.Write(data, 0, data.Length);
                 }
@@ -463,16 +489,11 @@ namespace FilesUpdaterLib
         public static byte[] Decompress(this byte[] data)
         {
             using (var compressedStream = new MemoryStream(data))
+            using (var dezc = new ZstandardStream(compressedStream, CompressionMode.Decompress))
+            using (var resultStream = new MemoryStream())
             {
-                using (var dezc = new BrotliStream(compressedStream, CompressionMode.Decompress))
-                {
-                    using (var resultStream = new MemoryStream())
-                    {
-                        dezc.CopyTo(resultStream);
-
-                        return resultStream.ToArray();
-                    }
-                }
+                dezc.CopyTo(resultStream);
+                return resultStream.ToArray();
             }
         }
     }

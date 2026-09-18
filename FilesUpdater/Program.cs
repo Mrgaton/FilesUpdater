@@ -1,18 +1,10 @@
 using FilesUpdater.Platforms;
+using FilesUpdater.Properties;
 using FilesUpdaterLib;
-using Global.Properties;
-using Microsoft.Win32;
-using Photino.NET;
-using ShellLink;
-using System;
 using System.Diagnostics;
-using System.IO;
-using System.IO.Compression;
-using System.Linq;
 using System.Net.NetworkInformation;
-using System.Reflection;
 using System.Runtime.InteropServices;
-using System.Security.Principal;
+using System.Security.Cryptography;
 using System.Text;
 using static AnsiHelper;
 using File = System.IO.File;
@@ -43,10 +35,15 @@ namespace FilesUpdater
         [STAThread]
         public static void Main(string[] args)
         {
+            if (Debugger.IsAttached)
+            {
+                Platform.ShowConsole();
+            }
+
             AnsiHelper.InitConsle();
 
-            AppDomain.CurrentDomain.UnhandledException += (s, e) => Console.WriteLine($"[AppDomain Exception] {e.ExceptionObject}");
-            TaskScheduler.UnobservedTaskException += (s, e) => Console.WriteLine($"[Task Exception] {e.Exception}");
+            AppDomain.CurrentDomain.UnhandledException += (s, e) => Console.WriteLine($"{AnsiColors.LightGray}[{AnsiColors.BrightRed}AppDomain Exception{AnsiColors.LightGray}] {AnsiColors.White}{e.ExceptionObject}");
+            TaskScheduler.UnobservedTaskException += (s, e) => Console.WriteLine($"{AnsiColors.LightGray}[{AnsiColors.BrightRed}Task Exception{AnsiColors.LightGray}] {AnsiColors.White}{e.Exception}");
 
 #if DEBUG
             if (args.Length > 0 && args[0] == "config")
@@ -60,54 +57,66 @@ namespace FilesUpdater
                 return;
             }
 #endif
+            UserConfigLoader.LoadFrom(Encoding.UTF8.GetString(Resources.updater_config)).GetAwaiter().GetResult();
 
-        checkNet:
+            if (UserConfigLoader.UserConfig == null)
+            {
+                Console.Error.WriteLine("Fatal: Failed to load configuration.");
+                return;
+            }
+
+            try
+            {
+                if (Resources.ecdsa_key != null && Resources.ecdsa_key.Length > 0)
+                {
+                    var ecdsa = ECDsa.Create();
+                    ecdsa.ImportSubjectPublicKeyInfo(Resources.ecdsa_key, out _);
+                    UserConfigLoader.UserConfig.EcdsaKey = ecdsa;
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"Warning: Failed to load embedded ECDSA public key: {ex.Message}");
+            }
+
+            IPlatformService platform = Platform;
+
+            if (args.Length > 0)
+            {
+                switch (args[0].ToLower())
+                {
+                    case "uninstall":
+                        var result = MessageBox.Show("Do you want to uninstall this software?", UserConfigLoader.UserConfig.ProyectName, MessageBoxButtons.OKCancel, MessageBoxIcon.Question);
+
+                    retry:
+                        try
+                        {
+                            if (result == DialogResult.OK)
+                            {
+                                platform.UnregisterApplication(UserConfigLoader.UserConfig.ProyectName);
+                                RemoveRecursive(UserConfigLoader.UserConfig.InstallPath);
+                            }
+
+                            MessageBox.Show("All files removed successfully, remaining files will be deleted at next reboot.", UserConfigLoader.UserConfig.ProyectName, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        }
+                        catch (Exception ex)
+                        {
+                            result = MessageBox.Show(ex.ToString(), UserConfigLoader.UserConfig.ProyectName, MessageBoxButtons.RetryCancel, MessageBoxIcon.Error);
+
+                            if (result == DialogResult.Retry)
+                                goto retry;
+                        }
+
+                        return;
+                }
+            }
+
 
             Task.Factory.StartNew(async () =>
             {
                 try
                 {
-                    await UserConfigLoader.LoadFrom(Encoding.UTF8.GetString(Resources.updater_config));
-
-                    if (UserConfigLoader.UserConfig == null)
-                    {
-                        Console.Error.WriteLine("Fatal: Failed to load configuration.");
-                        return;
-                    }
-
-                    IPlatformService platform = Platform;
-
-                    if (args.Length > 0)
-                    {
-                        switch (args[0].ToLower())
-                        {
-                            case "uninstall":
-                                var result = MessageBox.Show("Do you want to uninstall this software?", UserConfigLoader.UserConfig.ProyectName, MessageBoxButtons.OKCancel, MessageBoxIcon.Question);
-
-                            retry:
-                                try
-                                {
-                                    if (result == DialogResult.OK)
-                                    {
-                                        platform.UnregisterApplication(UserConfigLoader.UserConfig.ProyectName);
-                                        RemoveRecursive(UserConfigLoader.UserConfig.InstallPath);
-                                    }
-
-                                    MessageBox.Show("All files removed successfully, remaining files will be deleted at next reboot.", UserConfigLoader.UserConfig.ProyectName, MessageBoxButtons.OK, MessageBoxIcon.Information);
-                                }
-                                catch (Exception ex)
-                                {
-                                    result = MessageBox.Show(ex.ToString(), UserConfigLoader.UserConfig.ProyectName, MessageBoxButtons.RetryCancel, MessageBoxIcon.Error);
-
-                                    if (result == DialogResult.Retry)
-                                        goto retry;
-                                }
-
-                                return;
-                        }
-                    }
-
-                    // Delegate .NET Runtime check & installation entirely to platform service
+                  
                     if (!string.IsNullOrEmpty(UserConfigLoader.UserConfig.NetRuntime) && !platform.IsRuntimeInstalled(UserConfigLoader.UserConfig.NetRuntime))
                     {
                         await platform.InstallRuntimeAsync(UserConfigLoader.UserConfig.NetRuntime);
@@ -141,8 +150,7 @@ namespace FilesUpdater
                     }
 
                     string updaterFile = Path.Combine(UserConfigLoader.UserConfig.InstallPath, Utils.GetUpdaterFileName());
-                  
-                    // Self-updating the updater
+
                     if (UserConfigLoader.UserConfig.UpdaterFile)
                     {
                         if (!File.Exists(updaterFile))
@@ -193,9 +201,8 @@ namespace FilesUpdater
                         string searchPattern = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "*.exe" : "*";
                         var matches = Directory.GetFiles(UserConfigLoader.UserConfig.InstallPath, searchPattern, SearchOption.AllDirectories);
 
-                        var excludedFiles = UserConfigLoader.UserConfig.ExcludedFiles ?? [];
-                        var validMatches = matches.Where(f => excludedFiles.All(sf =>
-                            !f.EndsWith(sf, StringComparison.OrdinalIgnoreCase))).ToArray();
+                        var validMatches = matches.Where(f =>
+                            PathFilterEngine.Current.ShouldIncludeFile(Path.GetRelativePath(UserConfigLoader.UserConfig.InstallPath, f))).ToArray();
 
                         if (validMatches.Length > 0)
                         {
@@ -227,10 +234,12 @@ namespace FilesUpdater
                     }
 
                     ConsoleHelper.WriteLine(AnsiColors.Green + $"Launching application: {execPath}");
-                    try {
+                    try
+                    {
                         Console.Clear();
                         Console.ResetColor();
-                    } catch { }
+                    }
+                    catch { }
 
                     try
                     {
@@ -248,7 +257,7 @@ namespace FilesUpdater
                     }
                     catch { }
 
-                    string launchArgs = UserConfigLoader.UserConfig.UpdaterFile ? execPath + " -updater_check" : null;
+                    string launchArgs = false && UserConfigLoader.UserConfig.UpdaterFile ? execPath + " -updater_check" : null;
                     platform.Launch(execPath, launchArgs, UserConfigLoader.UserConfig.InstallPath);
                     Environment.Exit(0);
                 }
@@ -266,47 +275,6 @@ namespace FilesUpdater
             {
                 Console.Error.WriteLine(AnsiColors.Red + ex.ToString());
                 Thread.Sleep(-1);
-            }
-        }
-
-        private static bool IsDotNetRuntimeInstalled(string version)
-        {
-            var output = RunCommand("dotnet", "--list-runtimes");
-
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-            {
-                return !string.IsNullOrEmpty(output) && output.Contains($"Microsoft.NETCore.App {version}") && output.Contains($"Microsoft.WindowsDesktop.App {version}");
-            }
-
-            return !string.IsNullOrEmpty(output) && output.Contains($"Microsoft.NETCore.App {version}");
-        }
-
-        private static string RunCommand(string command, string args, bool read = true)
-        {
-            try
-            {
-                var process = new Process
-                {
-                    StartInfo = new ProcessStartInfo
-                    {
-                        FileName = command,
-                        Arguments = args,
-                        Verb = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "runas" : null,
-                        RedirectStandardOutput = read,
-                        UseShellExecute = false,
-                        CreateNoWindow = false
-                    }
-                };
-
-                process.Start();
-                process.OutputDataReceived += (object sender, DataReceivedEventArgs e) => Console.WriteLine(e.Data);
-                process.WaitForExit();
-
-                return process.StandardOutput.ReadToEnd();
-            }
-            catch
-            {
-                return null;
             }
         }
 

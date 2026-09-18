@@ -1,78 +1,102 @@
 #define Parallel
 
-using FilesCompiler;
+using FilesUpdaterLib;
 using FilesUpdaterLib.Helper;
-using Microsoft.Extensions.Hosting;
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.IO.Compression;
+using System.IO.Hashing;
+using System.Runtime.Versioning;
+using System.Security.Cryptography;
 using System.Text.Json;
-using System.Text.Json.Serialization.Metadata;
-
-namespace FilesUpdaterLib
+namespace FilesCompiler
 {
     public static class Compiler
     {
+        private const int BufferSize = 1024 * 1024;
+        private static readonly SemaphoreSlim CompressionThrottle = new(Math.Max(1, Environment.ProcessorCount));
 
-        public static void Compile(string? path = null, bool fast = false)
+        private static ECDsa SignKey;
+        public static void Compile(string? path = null, string? outputPath = null, bool fast = false)
         {
-            try
+            string ecdsaKeyPath = "ecdsa.key";
+            if (!File.Exists(ecdsaKeyPath) && File.Exists("..\\..\\..\\ecdsa.key"))
             {
-                var exe = Directory.GetFiles(path, "*.exe").FirstOrDefault();
+                ecdsaKeyPath = "..\\..\\..\\ecdsa.key";
+            }
+            string ecdsaPubKeyPath = Path.Combine(Path.GetDirectoryName(ecdsaKeyPath) ?? string.Empty, "ecdsa_key.der");
 
-                if (exe != null)
+            if (!File.Exists(ecdsaKeyPath) || new FileInfo(ecdsaKeyPath).Length < 32)
+            {
+                SignKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+                File.WriteAllBytes(ecdsaKeyPath, SignKey.ExportECPrivateKey());
+                File.WriteAllBytes(ecdsaPubKeyPath, SignKey.ExportSubjectPublicKeyInfo());
+            }
+            else
+            {
+                SignKey = ECDsa.Create();
+                SignKey.ImportECPrivateKey(File.ReadAllBytes(ecdsaKeyPath), out _);
+                if (!File.Exists(ecdsaPubKeyPath) || new FileInfo(ecdsaPubKeyPath).Length == 0)
                 {
-                    var icons = IconExtractor.ExtractAll(exe);
-
-                    if (icons.Count != 0)
-                    {
-                        var biggest = icons
-                        .OrderByDescending(ic => ic.Width * ic.Height)
-                        .First();
-
-
-                        using var fsa = File.OpenWrite("..\\..\\..\\..\\FilesUpdater\\app.ico");
-
-                        biggest.Save(fsa);
-                    }
+                    File.WriteAllBytes(ecdsaPubKeyPath, SignKey.ExportSubjectPublicKeyInfo());
                 }
             }
-            catch (Exception ex)
-            {
-                Console.Error.WriteLine(ex.ToString());
-            }
-
 
             string tarjetPath = path ?? UserConfigLoader.UserConfig.InstallPath;
             string folderName = new DirectoryInfo(tarjetPath).Name;
 
-            string outputPath = Path.Combine(Path.GetDirectoryName(tarjetPath), folderName + "UPD");
-
-            if (!UserConfigLoader.Loaded)
-                Utils.ThrowNullConfig();
+            outputPath ??= Path.Combine(Path.GetDirectoryName(tarjetPath) ?? string.Empty, folderName + "UPD");
 
             if (!Directory.Exists(outputPath))
                 Directory.CreateDirectory(outputPath);
 
-            ConfigStructure cs = new ConfigStructure();
+            if (OperatingSystem.IsWindows() && Directory.Exists(tarjetPath))
+            {
+                ExtractAndSaveIcon(tarjetPath);
+            }
 
-            Utils.RemoveUnmatchingFiles(outputPath, new(Utils.GetDirFiles(tarjetPath)));
-
-            ConcurrentDictionary<string, FileStruct> filesStruct = [];
+            if (!UserConfigLoader.Loaded)
+                Utils.ThrowNullConfig();
 
             string structurePath = Path.Combine(outputPath, Utils.ConfigFileName);
-
-            ConfigStructure oldSnapshot = null;
+            ConfigStructure? oldSnapshot = null;
 
             if (File.Exists(structurePath))
             {
-                using (FileStream fs = File.OpenRead(structurePath))
+                try
                 {
-                    oldSnapshot = Utils.Deserialize(fs);
+                    using (FileStream fs = File.OpenRead(structurePath))
+                    {
+                        oldSnapshot = Utils.Deserialize(fs);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine("Warning: Could not read previous snapshot, full rebuild: " + ex.Message);
+                    oldSnapshot = null;
                 }
             }
 
+            var dirFiles = Utils.GetDirFiles(tarjetPath);
+            var projectProfile = RollingGearHash.AnalyzeFiles(tarjetPath, dirFiles);
+            Console.WriteLine($"[CDC Profile] Project: {projectProfile.TotalBytes:N0} bytes ({projectProfile.FileCount} files). Optimal Chunks: Min={projectProfile.MinChunkSize / 1024}KB, Target={projectProfile.TargetChunkSize / 1024}KB, Max={projectProfile.MaxChunkSize / 1024}KB (16KB sector-aligned)");
+
+            var validFiles = new HashSet<string>(dirFiles, StringComparer.OrdinalIgnoreCase)
+            {
+                Utils.ConfigFileName,
+                Path.GetFileNameWithoutExtension(Utils.ConfigFileName)
+            };
+
+            Utils.RemoveUnmatchingFiles(outputPath, validFiles);
+
+            ConfigStructure cs = new ConfigStructure();
+            ConcurrentDictionary<string, FileStruct> filesStruct = new(StringComparer.OrdinalIgnoreCase);
+
+            int skippedCount = 0;
+            int compiledCount = 0;
+
 #if Parallel
-            Parallel.ForEach(Utils.GetDirFiles(tarjetPath), new ParallelOptions() { MaxDegreeOfParallelism = Environment.ProcessorCount + 2 }, relativePath =>
+            Parallel.ForEach(dirFiles, new ParallelOptions() { MaxDegreeOfParallelism = Math.Min(32, Environment.ProcessorCount) }, relativePath =>
             {
 #else
             foreach (string relativePath in Utils.GetDirFiles(tarjetPath))
@@ -86,160 +110,153 @@ namespace FilesUpdaterLib
                     throw new FileNotFoundException($"Fatal error: Target file '{filePath}' not found during compilation.", filePath);
                 }
 
-                Console.WriteLine("Hashing [" + relativePath + "]");
+                FileInfo fi = new FileInfo(filePath);
+                long fileLength = fi.Length;
+                long lastModified = fi.LastWriteTimeUtc.Ticks;
+                long totalChunks = fileLength == 0 ? 1 : ((fileLength - 1) / Utils.ChunkSize) + 1;
 
-                ulong currentHash = XXH3Hasher.Hash(filePath);
+                FileStruct? oldFile = null;
+                string normalizedKey = relativePath.Replace('/', '\\').Trim('\\');
+                bool canSkip = oldSnapshot != null
+                    && (oldSnapshot.Files.TryGetValue(relativePath, out oldFile) || oldSnapshot.Files.TryGetValue(normalizedKey, out oldFile))
+                    && oldFile != null
+                    && oldFile.Size == fileLength
+                    && (oldFile.LastModified == lastModified || oldFile.LastModified == null);
 
-                FileStruct? fileStruct = null;
-
-                //Console.WriteLine((oldSnapshot == null) + "||" + !oldSnapshot.Files.ContainsKey(relativePath) +"||"+ (oldSnapshot.Files.TryGetValue(relativePath, out fileStruct) && currentHash != fileStruct.Hash));
-
-                string packedPath = Path.Combine(tarjetPath, Utils.OutputFolder, relativePath + Utils.PackedExtension).ToLower();
-                bool needsToCompile = oldSnapshot == null || !oldSnapshot.Files.ContainsKey(relativePath) || currentHash != (fileStruct = oldSnapshot.Files[relativePath]).Hash;
-
-                if (needsToCompile)
+                if (canSkip)
                 {
-                    string outputFolder = Path.GetDirectoryName(packedPath);
-
-                    if (!Directory.Exists(outputFolder))
-                        Directory.CreateDirectory(outputFolder);
-
-                    ZStandardFile(tarjetPath, relativePath, fast);
-
-                    /*Console.WriteLine("Brotling [" + relativePath + "]");
-                    string brotliPackedPath = Path.Combine(tarjetPath, Utils.OutputFolder, relativePath + ".brotli").ToLower();
-                    BrotliFile(filePath, brotliPackedPath);*/
-
-                    fileStruct = null;
+                    for (long i = 0; i < totalChunks; i++)
+                    {
+                        string chunkPath = CreateChunkPath(outputPath, relativePath, i);
+                        if (!File.Exists(chunkPath))
+                        {
+                            canSkip = false;
+                            break;
+                        }
+                    }
                 }
 
-
-                /*if (needsToCompile)
+                if (canSkip && oldFile != null)
                 {
-                    SplitChunks(tarjetPath, relativePath, packedInfo.Length);
-                }*/
-
-                long fileLength = fileStruct != null ? fileStruct.Size : new FileInfo(filePath).Length;
-
-                filesStruct.TryAdd(relativePath, new FileStruct()
+                    Interlocked.Increment(ref skippedCount);
+                    filesStruct.TryAdd(relativePath, new FileStruct()
+                    {
+                        Hash = oldFile.Hash,
+                        Size = oldFile.Size,
+                        LastModified = lastModified
+                    });
+                }
+                else
                 {
-                    Hash = currentHash,
-                    //CompressedSize = !needsToCompile ? fileStruct.Size : packedInfo.Length,
-                    Size = fileLength
-                });
+                    Interlocked.Increment(ref compiledCount);
+                    CompressionThrottle.Wait();
+                    try
+                    {
+                        var (hash, size) = StreamCompressAndHashFile(filePath, outputPath, relativePath, fast);
+                        filesStruct.TryAdd(relativePath, new FileStruct()
+                        {
+                            Hash = hash,
+                            Size = size,
+                            LastModified = lastModified
+                        });
+                    }
+                    finally
+                    {
+                        CompressionThrottle.Release();
+                    }
+                }
 #if Parallel
             });
 #else
             }
 #endif
             cs.ChunkSize = Utils.ChunkSize;
-
             cs.Files = filesStruct;
 
             if (filesStruct.Any(fs => string.IsNullOrWhiteSpace(fs.Key) || fs.Value == null))
-                throw new InvalidDataException();
+                throw new InvalidDataException("Invalid file structure entries found.");
 
-            using (FileStream fs = File.OpenWrite(structurePath))
+            using (FileStream fs = File.Create(structurePath))
             {
-                fs.SetLength(0);
-
-                Utils.Serialize(fs, cs);
+                Utils.Serialize(fs, cs, SignKey);
             }
 
+            Console.WriteLine($"\nCompilation summary: {skippedCount} files unchanged (skipped), {compiledCount} files compressed.");
             Console.WriteLine(JsonSerializer.Serialize(cs, AppJsonContext.Default.ConfigStructure));
-
-            //File.WriteAllBytes(structurePath, Utils.SerealizeJson(cs));
         }
 
-        private static string CreateChunkPath(string tarjetPath, string relativePath, int chunkNum) => Path.Combine(tarjetPath, Utils.OutputFolder, relativePath + '.' + (chunkNum >= 0 ? chunkNum.ToString() : '*'.ToString()) + Utils.PackedExtension).ToLower();
-        private static string CreateChunkPath(string filePath, int chunkNum) => Path.Combine(filePath + '.' + chunkNum.ToString() + Utils.PackedExtension).ToLower();
-        private static void SplitChunks(string tarjetPath, string relativePath, long fileSize)
+        private static string CreateChunkPath(string outputPath, string relativePath, long chunkNum) =>
+            Path.Combine(outputPath, Utils.OutputFolder, (relativePath + '.' + (chunkNum >= 0 ? chunkNum.ToString() : "*") + Utils.PackedExtension).ToLower());
+
+        public static (ulong hash, long size) StreamCompressAndHashFile(string sourceFile, string outputPath, string relativePath, bool poorQuality)
         {
-            string packedPath = Path.Combine(tarjetPath, Utils.OutputFolder, relativePath + Utils.PackedExtension).ToLower();
-
-            if (fileSize <= Utils.ChunkSize)
-            {
-                File.Move(packedPath, CreateChunkPath(tarjetPath, relativePath, 0), true);
-                return;
-            }
-
-            string path = CreateChunkPath(tarjetPath, relativePath, -1);
-
-            foreach (var f in Directory.GetFiles(Path.GetDirectoryName(path), Path.GetFileName(path)))
-            {
-                Console.WriteLine("Removing " + f);
-
-                File.Delete(f);
-            }
-
-            using (FileStream fs = File.OpenRead(packedPath))
-            {
-                byte[] buffer = new byte[Utils.ChunkSize];
-
-                int totalChunks = (int)(fileSize / Utils.ChunkSize) + (fileSize % Utils.ChunkSize > 0 ? 1 : 0);
-
-                for (int i = 0; i < totalChunks; i++)
-                {
-                    var chunkPath = CreateChunkPath(tarjetPath, relativePath, i);
-
-                    using (FileStream fw = File.OpenWrite(chunkPath))
-                    {
-                        int readed = fs.Read(buffer, 0, buffer.Length);
-
-                        fw.Write(buffer, 0, readed);
-                    }
-                }
-            }
-
-            File.Delete(packedPath);
-        }
-
-        private const int BufferSize = 1024 * 1024; // 1 MB buffer for maximum I/O throughput
-
-        public static void ZStandardFile(string tarjetPath, string relativePath, bool poorQuality)
-        {
-            var sourceFile = Path.Combine(tarjetPath, relativePath);
-            long fileLength = new FileInfo(sourceFile).Length;
-
+            var fi = new FileInfo(sourceFile);
+            long fileLength = fi.Length;
             long totalChunks = fileLength == 0 ? 1 : ((fileLength - 1) / Utils.ChunkSize) + 1;
-
-            Parallel.For(0, totalChunks, (long i) =>
+            int baseQuality = SelectQuality(fileLength, Path.GetExtension(sourceFile));
+            if (poorQuality)
             {
-                using (FileStream chunkStream = new FileStream(sourceFile, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, FileOptions.SequentialScan))
+                baseQuality = Math.Max(1, baseQuality - 10);
+            }
+
+            var hasher = new XxHash3(XXH3Hasher.Seed);
+            byte[] buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
+
+            try
+            {
+                using (FileStream fs = new FileStream(sourceFile, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, FileOptions.SequentialScan))
                 {
-                    using (var vstream = new ChunkedViewStream(chunkStream, i, Utils.ChunkSize, leaveOpen: true))
+                    for (long chunkIndex = 0; chunkIndex < totalChunks; chunkIndex++)
                     {
-                        string chunkPath = CreateChunkPath(tarjetPath, relativePath, (int)i);
-                        using (FileStream compressedStream = new FileStream(chunkPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None, BufferSize, FileOptions.SequentialScan))
+                        string chunkPath = CreateChunkPath(outputPath, relativePath, chunkIndex);
+                        string? outputFolder = Path.GetDirectoryName(chunkPath);
+
+                        if (!string.IsNullOrEmpty(outputFolder) && !Directory.Exists(outputFolder))
+                            Directory.CreateDirectory(outputFolder);
+
+                        long chunkBytesToRead = (chunkIndex == totalChunks - 1)
+                            ? (fileLength - (chunkIndex * Utils.ChunkSize))
+                            : Utils.ChunkSize;
+
+                        if (fileLength == 0)
+                            chunkBytesToRead = 0;
+
+                        long chunkBytesRead = 0;
+
+                        Console.WriteLine($"Compressing & Hashing [{sourceFile}] Chunk:{chunkIndex + 1}/{totalChunks} L:{baseQuality}");
+
+                        using (FileStream compressedStream = new FileStream(chunkPath, FileMode.Create, FileAccess.Write, FileShare.None, BufferSize, FileOptions.SequentialScan))
+                        using (ZstandardStream zc = new ZstandardStream(compressedStream,
+                            new ZstandardCompressionOptions()
+                            {
+                                Quality = baseQuality,
+                                AppendChecksum = true,
+                                EnableLongDistanceMatching = baseQuality > 10,
+                                WindowLog2 = baseQuality > 10 ? 27 : 10,
+                                TargetBlockSize = 131072,
+                            }, leaveOpen: false))
                         {
-                            compressedStream.SetLength(0);
-
-                            int quality = SelectQuality(vstream.Length, Path.GetExtension(sourceFile));
-
-                            if (poorQuality)
+                            while (chunkBytesRead < chunkBytesToRead)
                             {
-                                quality -= 10;
-                                quality = Math.Max(quality, 1);
-                            }
+                                int toRead = (int)Math.Min(buffer.Length, chunkBytesToRead - chunkBytesRead);
+                                int read = fs.Read(buffer, 0, toRead);
+                                if (read <= 0)
+                                    break;
 
-                            Console.WriteLine($"Compressing [{sourceFile}] Chunk:{i} L:{quality}");
-
-                            using (ZstandardStream zc = new ZstandardStream(compressedStream,
-                                new ZstandardCompressionOptions()
-                                {
-                                    Quality = quality,
-                                    AppendChecksum = true,
-                                    EnableLongDistanceMatching = quality > 10,
-                                    WindowLog = quality > 10 ? 27 : 10,
-                                    TargetBlockSize = 131072,
-                                }, leaveOpen: false))
-                            {
-                                vstream.CopyTo(zc, BufferSize);
+                                hasher.Append(buffer.AsSpan(0, read));
+                                zc.Write(buffer, 0, read);
+                                chunkBytesRead += read;
                             }
                         }
                     }
                 }
-            });
+
+                return (hasher.GetCurrentHashAsUInt64(), fileLength);
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+            }
         }
 
         private static readonly string[] NonCompresableExt = [".zip", ".rar", ".7z", ".gz", ".bz2", ".xz", ".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tar.xz", ".txz", ".zst", ".br", ".jar", ".war", ".ear", ".epub", ".jpg", ".jpeg", ".webp", ".avif", ".heic", ".heif", ".jp2", ".j2k", ".mp4", ".m4v", ".mov", ".avi", ".mkv", ".webm", ".flv", ".mpg", ".mpeg", ".wmv", ".ogv", ".3gp", ".3g2", ".mp3", ".aac", ".m4a", ".ogg", ".oga", ".opus", ".flac", ".wma", ".png", ".m2ts"];
@@ -254,6 +271,128 @@ namespace FilesUpdaterLib
             else if (length > 256 << 20) return 19;
             else if (length > 128 << 20) return 20;
             else return 22;
+        }
+
+        [SupportedOSPlatform("windows")]
+        private static void ExtractAndSaveIcon(string tarjetPath)
+        {
+            try
+            {
+                var allExes = Directory.GetFiles(tarjetPath, "*.exe", SearchOption.AllDirectories);
+                if (allExes.Length == 0)
+                    return;
+
+                string projectName = UserConfigLoader.UserConfig?.ProyectName ?? string.Empty;
+                var excludedFiles = UserConfigLoader.UserConfig?.ExcludedFiles ?? [];
+
+                string[] helperKeywords = [
+                    "crash", "handler", "helper", "setup", "install", "unins", "vcredist",
+                    "dxsetup", "redist", "prereq", "patch", "report", "cef", "node", "broker",
+                    "service", "elevate", "agent", "diagnostics", "tool", "updater"
+                ];
+
+                var sortedExes = allExes
+                    .Where(f => PathFilterEngine.Current.ShouldIncludeFile(Path.GetRelativePath(tarjetPath, f)))
+                    .Select(f =>
+                    {
+                        string lowerName = Path.GetFileNameWithoutExtension(f).ToLowerInvariant();
+                        int score = 0;
+
+                        if (!string.IsNullOrEmpty(projectName) && lowerName.Contains(projectName.ToLowerInvariant()))
+                            score += 100;
+
+                        if (lowerName.Contains("shipping"))
+                            score += 50;
+
+                        if (lowerName.Contains("launcher") || lowerName.Contains("client") || lowerName.Contains("game"))
+                            score += 20;
+
+                        int depth = f.Substring(tarjetPath.Length).Count(c => c == Path.DirectorySeparatorChar || c == Path.AltDirectorySeparatorChar);
+                        score -= depth * 5;
+
+                        if (helperKeywords.Any(k => lowerName.Contains(k)))
+                            score -= 80;
+
+                        try
+                        {
+                            long len = new FileInfo(f).Length;
+                            if (len > 5 * 1024 * 1024) score += 10;
+                        }
+                        catch { }
+
+                        return new { FilePath = f, Score = score };
+                    })
+                    .OrderByDescending(x => x.Score)
+                    .Select(x => x.FilePath)
+                    .ToList();
+
+                foreach (var exe in sortedExes)
+                {
+                    byte[]? icoBytes = IconExtractor.ExtractBestIconBytes(exe);
+                    if (icoBytes != null && icoBytes.Length > 0)
+                    {
+                        string[] potentialPaths = [
+                            "..\\..\\..\\..\\FilesUpdater\\app.ico",
+                            Path.Combine(AppContext.BaseDirectory, "..\\..\\..\\..\\FilesUpdater\\app.ico"),
+                            "FilesUpdater\\app.ico",
+                            Path.Combine(Directory.GetCurrentDirectory(), "FilesUpdater", "app.ico")
+                        ];
+
+                        bool saved = false;
+                        foreach (var p in potentialPaths)
+                        {
+                            try
+                            {
+                                string full = Path.GetFullPath(p);
+                                string? dir = Path.GetDirectoryName(full);
+                                if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
+                                {
+                                    File.WriteAllBytes(full, icoBytes);
+                                    Console.WriteLine($"[Icon] Successfully extracted ({icoBytes.Length} bytes from {Path.GetFileName(exe)}) and saved to: [{full}]");
+                                    saved = true;
+                                    break;
+                                }
+                            }
+                            catch { }
+                        }
+
+                        if (!saved)
+                        {
+                            var searchRoots = new[] { AppContext.BaseDirectory, Directory.GetCurrentDirectory() };
+                            foreach (var root in searchRoots)
+                            {
+                                if (saved || string.IsNullOrEmpty(root))
+                                    continue;
+
+                                string? current = Path.GetFullPath(root);
+                                while (!string.IsNullOrEmpty(current))
+                                {
+                                    string subDir = Path.Combine(current, "FilesUpdater");
+                                    if (Directory.Exists(subDir))
+                                    {
+                                        string icoPath = Path.Combine(subDir, "app.ico");
+                                        try
+                                        {
+                                            File.WriteAllBytes(icoPath, icoBytes);
+                                            Console.WriteLine($"[Icon] Successfully extracted ({icoBytes.Length} bytes from {Path.GetFileName(exe)}) and saved to: [{icoPath}]");
+                                            saved = true;
+                                            break;
+                                        }
+                                        catch { }
+                                    }
+                                    current = Path.GetDirectoryName(current);
+                                }
+                            }
+                        }
+
+                        break;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine("Icon extraction warning: " + ex.Message);
+            }
         }
     }
 }

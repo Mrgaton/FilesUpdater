@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Files Updater</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-color: #0b1120;
+            --text-main: #f8fafc;
+            --text-muted: rgba(248, 250, 252, 0.65);
+            --text-subtle: rgba(248, 250, 252, 0.4);
+            --color-data: #0ea5e9;
+            --color-files: #38bdf8;
+            --track-bg: rgba(0, 0, 0, 0.35);
+            --track-border: rgba(255, 255, 255, 0.12);
+            --card-bg: rgba(255, 255, 255, 0.05);
+            --card-border: rgba(255, 255, 255, 0.08);
+            --titlebar-bg: transparent;
+        }
+
+        * {
+            box-sizing: border-box;
+            -webkit-user-select: none;
+            -moz-user-select: none;
+            -ms-user-select: none;
+            user-select: none;
+            -webkit-user-drag: none;
+            cursor: default;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            background-image: 
+                radial-gradient(circle 420px at 50% 10%, color-mix(in srgb, var(--color-data) 15%, transparent) 0%, transparent 100%),
+                radial-gradient(circle 360px at 50% 95%, color-mix(in srgb, var(--color-files) 12%, transparent) 0%, transparent 100%);
+            color: var(--text-main);
+            margin: 0;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            overflow: hidden;
+            font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            transition: background-color 0.4s ease, color 0.4s ease;
+            -webkit-user-select: none;
+            user-select: none;
+            pointer-events: none;
+        }
+
+        .title-bar {
+            -webkit-app-region: drag;
+            height: 36px;
+            display: flex;
+            justify-content: flex-start;
+            align-items: center;
+            background-color: var(--titlebar-bg);
+            position: absolute;
+            top: 0;
+            width: 100%;
+            z-index: 10;
+            pointer-events: auto;
+            padding: 0 12px;
+        }
+
+        .console-btn {
+            -webkit-app-region: no-drag;
+            pointer-events: auto;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 24px;
+            height: 24px;
+            border-radius: 4px;
+            border: none;
+            background: transparent;
+            color: var(--text-subtle);
+            opacity: 0.5;
+            padding: 0;
+            margin: 0;
+            outline: none;
+            transition: opacity 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+        }
+
+        .console-btn:hover {
+            color: var(--text-main);
+            opacity: 1;
+            background: var(--card-bg);
+        }
+
+        .console-btn:active {
+            opacity: 0.75;
+            background: var(--track-bg);
+        }
+
+        .console-btn svg {
+            width: 13px;
+            height: 13px;
+            stroke-width: 1.75;
+        }
+
+        .content {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            padding: 20px 40px 50px 40px;
+            margin: -15px auto 0 auto;
+            max-width: 620px;
+            width: 100%;
+        }
+
+        .logo {
+            width: 55%;
+            height: 55%;
+            object-fit: contain;
+            display: none;
+            margin-bottom: 2px;
+            filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.25));
+        }
+
+        h2 {
+            font-size: 26px;
+            font-weight: 700;
+            color: var(--text-main);
+            margin: 0 0 20px 0;
+            letter-spacing: -0.5px;
+            text-align: center;
+        }
+
+        .update-container {
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .status-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-end;
+            padding: 0 2px;
+        }
+
+        #status-text {
+            margin: 0;
+            font-size: 15px;
+            font-weight: 600;
+            color: var(--text-muted);
+            letter-spacing: -0.2px;
+        }
+
+        .overall-percentage {
+            font-size: 34px;
+            font-weight: 800;
+            line-height: 1;
+            color: var(--text-main);
+            font-variant-numeric: tabular-nums;
+            letter-spacing: -0.5px;
+        }
+
+        .progress-track {
+            background-color: var(--track-bg);
+            border: 1px solid var(--track-border);
+            border-radius: 9999px;
+            height: 14px;
+            width: 100%;
+            position: relative;
+            overflow: hidden;
+            box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.25);
+        }
+
+        .progress-fill {
+            position: absolute;
+            top: 0;
+            left: 0;
+            height: 100%;
+            width: 0%;
+            border-radius: 9999px;
+            transition: width 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        #data-progress {
+            background-color: var(--color-data);
+            opacity: 0.95;
+            box-shadow: 0 0 12px color-mix(in srgb, var(--color-data) 60%, transparent);
+        }
+
+        #files-progress {
+            background-color: var(--color-files);
+            opacity: 0.95;
+            box-shadow: 0 0 12px color-mix(in srgb, var(--color-files) 60%, transparent);
+        }
+
+        .details-grid {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            margin-top: 12px;
+            padding: 0 4px;
+        }
+
+        .info-col {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .info-col.data-col {
+            align-items: flex-start;
+            text-align: left;
+        }
+
+        .info-col.files-col {
+            align-items: flex-end;
+            text-align: right;
+        }
+
+        .col-main {
+            font-size: 13.5px;
+            font-weight: 600;
+            line-height: 1.4;
+        }
+
+        .col-sub {
+            font-size: 12.5px;
+            font-weight: 500;
+            line-height: 1.4;
+            color: var(--text-muted);
+        }
+
+        .txt-val {
+            color: var(--text-main);
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .txt-slash {
+            color: var(--text-subtle);
+            margin: 0 3px;
+            font-weight: 400;
+        }
+
+        .txt-unit {
+            color: var(--color-data);
+            font-weight: 600;
+        }
+
+        .files-unit {
+            color: var(--color-files) !important;
+            font-weight: 600;
+        }
+
+        .txt-label {
+            color: var(--text-muted);
+            margin-right: 4px;
+            font-weight: 500;
+        }
+    </style>
+</head>
+<body>
+    <div class="title-bar">
+        <button id="console-toggle-btn" class="console-btn" title="Consola" aria-label="Abrir consola">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="4 17 10 12 4 7"></polyline>
+                <line x1="12" y1="19" x2="20" y2="19"></line>
+            </svg>
+        </button>
+    </div>
+
+    <div class="content">
+        <img id="app-logo" class="logo" alt="App Logo" />
+        <h2 id="app-title">Files Updater</h2>
+
+        <div class="update-container">
+            <div class="status-header">
+                <p id="status-text">Conectando...</p>
+                <div class="overall-percentage" id="overall-percentage">0%</div>
+            </div>
+
+            <div class="progress-track">
+                <div class="progress-fill" id="files-progress"></div>
+                <div class="progress-fill" id="data-progress"></div>
+            </div>
+
+            <div class="details-grid">
+                <!-- Size / Data Info Column -->
+                <div class="info-col data-col">
+                    <div class="col-main">
+                        <span id="data-details">
+                            <span class="txt-val">0</span> <span class="txt-unit">MB</span>
+                            <span class="txt-slash">/</span>
+                            <span class="txt-val">0</span> <span class="txt-unit">MB</span>
+                        </span>
+                    </div>
+                    <div class="col-sub">
+                        <span id="speed-details">
+                            <span class="txt-label">Speed:</span> <span class="txt-val">0</span> <span class="txt-unit files-unit">KB/s</span>
+                        </span>
+                    </div>
+                </div>
+
+                <!-- Files Info Column -->
+                <div class="info-col files-col">
+                    <div class="col-main">
+                        <span id="files-details">
+                            <span class="txt-val">0</span>
+                            <span class="txt-slash">/</span>
+                            <span class="txt-val">0</span> <span class="txt-unit files-unit">Files</span>
+                        </span>
+                    </div>
+                    <div class="col-sub">
+                        <span id="eta-details">
+                            <span class="txt-label">ETA:</span> <span class="txt-val">0</span><span class="txt-unit files-unit">s</span>
+                        </span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let isDomReady = document.readyState === 'interactive' || document.readyState === 'complete';
+        const pendingMessages = [];
+
+        // Buffer for 4s moving average (speed and ETA)
+        const downloadSamples = [];
+
+        function formatBytesParts(bytes, decimals = 2) {
+        if (!bytes || bytes === 0) return { val: '0', unit: 'MB' };
+        const k = 1024;
+        const dm = decimals < 0 ? 0 : decimals;
+        const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB'];
+        const i = Math.floor(Math.log(bytes) / Math.log(k));
+        const val = parseFloat((bytes / Math.pow(k, i)).toFixed(dm));
+        return { val: val.toString(), unit: sizes[i] };
+        }
+
+        function formatETAHTML(seconds) {
+            if (!isFinite(seconds) || seconds <= 0) {
+                return `<span class="txt-val">0</span><span class="txt-unit files-unit">s</span>`;
+            }
+            const sec = Math.floor(seconds % 60);
+            const min = Math.floor((seconds / 60) % 60);
+            const hrs = Math.floor(seconds / 3600);
+
+            if (hrs > 0) {
+                return `<span class="txt-val">${hrs}</span><span class="txt-unit files-unit">h</span> <span class="txt-val">${min}</span><span class="txt-unit files-unit">m</span>`;
+            }
+            if (min > 0) {
+                return `<span class="txt-val">${min}</span><span class="txt-unit files-unit">m</span> <span class="txt-val">${sec}</span><span class="txt-unit files-unit">s</span>`;
+            }
+            return `<span class="txt-val">${sec}</span><span class="txt-unit files-unit">s</span>`;
+        }
+
+        function handleMessage(message) {
+        if (!isDomReady) {
+        pendingMessages.push(message);
+        return;
+        }
+        processMessage(message);
+        }
+
+        function getLuminance(hex) {
+            if (!hex || typeof hex !== 'string' || hex[0] !== '#') return 0;
+            let c = hex.substring(1);
+            if (c.length === 3) c = c.split('').map(x => x + x).join('');
+            if (c.length !== 6) return 0;
+            const num = parseInt(c, 16);
+            const r = ((num >> 16) & 255) / 255;
+            const g = ((num >> 8) & 255) / 255;
+            const b = (num & 255) / 255;
+            const a = [r, g, b].map(v => v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+            return a[0] * 0.2126 + a[1] * 0.7152 + a[2] * 0.0722;
+        }
+
+        function applyTheme(bgColor, dataColor, filesColor) {
+            const rootStyle = document.documentElement.style;
+            if (dataColor) rootStyle.setProperty('--color-data', dataColor);
+            if (filesColor) rootStyle.setProperty('--color-files', filesColor);
+            if (bgColor) {
+                rootStyle.setProperty('--bg-color', bgColor);
+                const lum = getLuminance(bgColor);
+                if (lum > 0.42) {
+                    rootStyle.setProperty('--text-main', '#0f172a');
+                    rootStyle.setProperty('--text-muted', 'rgba(15, 23, 42, 0.7)');
+                    rootStyle.setProperty('--text-subtle', 'rgba(15, 23, 42, 0.45)');
+                    rootStyle.setProperty('--track-bg', 'rgba(0, 0, 0, 0.15)');
+                    rootStyle.setProperty('--track-border', 'rgba(0, 0, 0, 0.12)');
+                    rootStyle.setProperty('--card-bg', 'rgba(0, 0, 0, 0.06)');
+                    rootStyle.setProperty('--card-border', 'rgba(0, 0, 0, 0.08)');
+                } else {
+                    rootStyle.setProperty('--text-main', '#f8fafc');
+                    rootStyle.setProperty('--text-muted', 'rgba(248, 250, 252, 0.65)');
+                    rootStyle.setProperty('--text-subtle', 'rgba(248, 250, 252, 0.4)');
+                    rootStyle.setProperty('--track-bg', 'rgba(0, 0, 0, 0.35)');
+                    rootStyle.setProperty('--track-border', 'rgba(255, 255, 255, 0.12)');
+                    rootStyle.setProperty('--card-bg', 'rgba(255, 255, 255, 0.05)');
+                    rootStyle.setProperty('--card-border', 'rgba(255, 255, 255, 0.08)');
+                }
+            }
+        }
+
+        function processMessage(message) {
+        try {
+        const msg = typeof message === 'string' ? JSON.parse(message) : message;
+
+        if (msg.backgroundColor || msg.sizeProgressBarColor || msg.filesProgressBarColor) {
+            applyTheme(msg.backgroundColor, msg.sizeProgressBarColor, msg.filesProgressBarColor);
+        }
+
+        if (msg.title !== undefined) {
+        const appTitle = document.getElementById("app-title");
+        if (appTitle) appTitle.textContent = msg.title;
+        document.title = msg.title;
+        }
+
+        if (msg.logo) {
+        const appLogo = document.getElementById("app-logo");
+        if (appLogo) {
+        appLogo.src = msg.logo;
+        appLogo.style.display = "block";
+        }
+        }
+
+        if (msg.bytesDownloaded !== undefined && msg.bytesToDownload !== undefined) {
+        const dataBar = document.getElementById("data-progress");
+        const filesBar = document.getElementById("files-progress");
+        const dataDetails = document.getElementById("data-details");
+        const filesDetails = document.getElementById("files-details");
+        const statusText = document.getElementById("status-text");
+        const overallPercentageText = document.getElementById("overall-percentage");
+        const speedDetails = document.getElementById("speed-details");
+        const etaDetails = document.getElementById("eta-details");
+
+        const now = Date.now();
+
+        // 1. Add current sample to sliding window buffer
+        downloadSamples.push({ time: now, bytes: msg.bytesDownloaded });
+
+        // Keep samples within the last 4 seconds
+        const fourSecAgo = now - 4000;
+        while (downloadSamples.length > 1 && downloadSamples[0].time < fourSecAgo) {
+            downloadSamples.shift();
+        }
+
+        // 2. Speed and ETA Calculation: Average over the last 4 seconds
+        const sample4s = downloadSamples[0];
+        const dt4 = (now - sample4s.time) / 1000;
+        const db4 = msg.bytesDownloaded - sample4s.bytes;
+        let speed4s = (dt4 > 0 && db4 >= 0) ? (db4 / dt4) : 0;
+
+        if (msg.speed !== undefined) {
+            speed4s = msg.speed;
+        }
+
+        // Calculate percentages
+        let overallPercentage = 0;
+        if (msg.bytesToDownload > 0) {
+        overallPercentage = (msg.bytesDownloaded / msg.bytesToDownload) * 100;
+        }
+        overallPercentage = Math.min(Math.max(overallPercentage, 0), 100);
+
+        let filesPercentage = 0;
+        if (msg.aproxToDownload > 0) {
+        filesPercentage = (msg.filesDownloaded / msg.aproxToDownload) * 100;
+        }
+        filesPercentage = Math.min(Math.max(filesPercentage, 0), 100);
+
+        if (dataBar) dataBar.style.width = overallPercentage + "%";
+        if (filesBar) filesBar.style.width = filesPercentage + "%";
+
+        if (dataBar && filesBar) {
+            if (overallPercentage <= filesPercentage) {
+                dataBar.style.zIndex = "2";
+                filesBar.style.zIndex = "1";
+            } else {
+                filesBar.style.zIndex = "2";
+                dataBar.style.zIndex = "1";
+            }
+        }
+
+        if (overallPercentageText) {
+        overallPercentageText.innerText = Math.round(overallPercentage) + "%";
+        }
+
+        if (statusText) {
+        statusText.innerText = overallPercentage === 100 ? "Finishing..." : "Downloading updates";
+        }
+
+        // ETA HTML rendering based on 4-second average speed
+        let etaHTML = `<span class="txt-val">0</span><span class="txt-unit">s</span>`;
+        if (msg.eta !== undefined) {
+            etaHTML = `<span class="txt-val">${msg.eta}</span>`;
+        } else if (overallPercentage >= 100) {
+            etaHTML = `<span class="txt-val">0</span><span class="txt-unit">s</span>`;
+        } else if (speed4s > 0 && msg.bytesToDownload > msg.bytesDownloaded) {
+            const bytesRemaining = msg.bytesToDownload - msg.bytesDownloaded;
+            const etaSeconds = bytesRemaining / speed4s;
+            etaHTML = formatETAHTML(etaSeconds);
+        }
+
+        // Render Styled Text HTML
+        const dlParts = formatBytesParts(msg.bytesDownloaded);
+        const totalParts = formatBytesParts(msg.bytesToDownload);
+        const speedParts = formatBytesParts(speed4s);
+
+        if (dataDetails) {
+        dataDetails.innerHTML = `<span class="txt-val">${dlParts.val}</span> <span class="txt-unit">${dlParts.unit}</span> <span class="txt-slash">/</span> <span class="txt-val">${totalParts.val}</span> <span class="txt-unit">${totalParts.unit}</span>`;
+        }
+
+        if (filesDetails) {
+        filesDetails.innerHTML = `<span class="txt-val">${msg.filesDownloaded || 0}</span> <span class="txt-slash">/</span> <span class="txt-val">${msg.aproxToDownload || 0}</span> <span class="txt-unit files-unit">Files</span>`;
+        }
+
+        if (speedDetails) {
+        speedDetails.innerHTML = `<span class="txt-label">Speed:</span> <span class="txt-val">${speedParts.val}</span> <span class="txt-unit files-unit">${speedParts.unit}/s</span>`;
+        }
+
+        if (etaDetails) {
+        etaDetails.innerHTML = `<span class="txt-label">ETA:</span> ${etaHTML}`;
+        }
+        }
+        } catch (e) {
+        console.error("Failed to parse message from C#:", e);
+        }
+        }
+
+        let readyNotified = false;
+        function notifyReady() {
+            if (readyNotified) return;
+            readyNotified = true;
+            if (window.external && window.external.sendMessage) {
+                window.external.sendMessage(JSON.stringify({ type: 'ready' }));
+            }
+        }
+
+        function toggleConsole() {
+            if (window.external && window.external.sendMessage) {
+                window.external.sendMessage(JSON.stringify({ type: 'toggleConsole' }));
+            }
+        }
+
+        let eventListenersAttached = false;
+        function setupEventListeners() {
+            if (eventListenersAttached) return;
+            eventListenersAttached = true;
+
+            const consoleBtn = document.getElementById('console-toggle-btn');
+            if (consoleBtn) {
+                consoleBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    toggleConsole();
+                });
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            isDomReady = true;
+            setupEventListeners();
+            while (pendingMessages.length > 0) {
+                processMessage(pendingMessages.shift());
+            }
+            notifyReady();
+        });
+
+        if (document.readyState === 'interactive' || document.readyState === 'complete') {
+            isDomReady = true;
+            setupEventListeners();
+            notifyReady();
+        }
+
+        document.addEventListener('contextmenu', e => e.preventDefault());
+        document.addEventListener('selectstart', e => e.preventDefault());
+        document.addEventListener('dragstart', e => e.preventDefault());
+
+        if (window.external && window.external.receiveMessage) {
+            window.external.receiveMessage(handleMessage);
+        }
+    </script>
+</body>
+</html>

@@ -6,13 +6,35 @@
   "removeEmptyDirs": true,
   "installPath": "%public%\\Apps\\ExampleApp",
 
-  "excludedExtensionsComment": "Extensions must be with the dot",
-  "excludedExtensions": [
-    ".pdb"
+  "includeDirectories": [ "instances\\ExampleInstance" ],
+  "includeFiles": [
   ],
-  "excludedFiles": [],
+
+  "excludedExtensions": [
+    ".pdb",
+    ".log"
+  ],
+  "excludedFiles": [
+    "accounts.json",
+    "example-launcher.cfg",
+    "metacache",
+
+    "instances\\ExampleInstance\\userdata\\usercache.json",
+    "instances\\ExampleInstance\\userdata\\usernamecache.json"
+  ],
   "excludedDirectories": [
+    "instances",
+    "instances\\ExampleInstance\\userdata\\saves",
+    "instances\\ExampleInstance\\userdata\\logs",
+    "instances\\ExampleInstance\\userdata\\journeymap",
+    "instances\\ExampleInstance\\userdata\\screenshots",
+    "instances\\ExampleInstance\\userdata\\cachedImages",
+    "instances\\ExampleInstance\\userdata\\crash-reports",
     "cache",
+    "logs",
+    "instances",
+    "assets",
+
     "data",
     "ignoreThisFolder"
   ],
@@ -22,7 +44,7 @@
 
   "ui.title": "ExampleApp",
   "ui.logo": "https://example.com/assets/logo.png",
-  "ui.sizeProgressBarColor": "#0088ff",
-  "ui.filesProgressBarColor": "#0077ff",
-  "ui.backgroundColor": "#170166"
+  "ui.sizeProgressBarColor": "#b78663",
+  "ui.filesProgressBarColor": "#f6cc9a",
+  "ui.backgroundColor": "#ffffe1"
 }

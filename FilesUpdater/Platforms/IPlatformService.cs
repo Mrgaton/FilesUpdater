@@ -1,5 +1,3 @@
-using System.Threading.Tasks;
-
 namespace FilesUpdater.Platforms;
 
 public interface IPlatformService
@@ -37,4 +35,12 @@ public interface IPlatformService
     string GetConfigFolder();
 
     string GetDataFolder();
+
+    void HideConsole();
+
+    void ShowConsole();
+
+    void ToggleConsole();
+
+    bool IsConsoleVisible();
 }

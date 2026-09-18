@@ -1,12 +1,9 @@
 using FilesUpdaterLib.Helper;
-using Microsoft.Win32.SafeHandles;
 using System;
 using System.Buffers;
 using System.Collections.Generic;
-using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.IO.Compression;
-using System.IO.MemoryMappedFiles;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -16,7 +13,6 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using static AnsiHelper;
-using static FilesUpdaterLib.WofCompresion;
 
 namespace FilesUpdaterLib
 {
@@ -42,6 +38,11 @@ namespace FilesUpdaterLib
                 RemoteCertificateValidationCallback = (sender, cert, chain, sslPolicyErrors) =>
                 {
                     using var certificate = new X509Certificate2(cert);
+
+                    if (!string.IsNullOrEmpty(UserConfigLoader.UserConfig?.HttpCertHash))
+                    {
+                        return certificate.Thumbprint == UserConfigLoader.UserConfig.HttpCertHash;
+                    }
 
                     var valid = sslPolicyErrors == System.Net.Security.SslPolicyErrors.None && certificate.Verify();
 
@@ -80,66 +81,18 @@ namespace FilesUpdaterLib
             CookieContainer = null
         })
         {
-            DefaultRequestVersion = HttpVersion.Version20,
-            DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrHigher,
+            DefaultRequestVersion = HttpVersion.Version30,
+            DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
             DefaultRequestHeaders =
             {
-                { "User-Agent", "FilesUpdater/1.0" },
-                { "Accept-Encoding", "identity" }
+                { "User-Agent", "FilesUpdater/1.0" }
             },
             Timeout = TimeSpan.FromMinutes(10),
         };
 
-        /*public static HttpClient client = new HttpClient(new HttpClientHandler()
-        {
-            AutomaticDecompression = DecompressionMethods.None,
-            AllowAutoRedirect = true,
-            SslProtocols = System.Security.Authentication.SslProtocols.Tls13,
-            MaxAutomaticRedirections = 2,
-            ServerCertificateCustomValidationCallback = (sender, cert, chain, sslPolicyErrors) =>
-            {
-                using var certificate = new X509Certificate2(cert);
 
-                var valid = sslPolicyErrors == System.Net.Security.SslPolicyErrors.None && certificate.Verify();
 
-                if (!valid)
-                {
-                    Console.WriteLine();
-                    Console.WriteLine(AnsiColors.BrightRed + "=== Wrong Certificate Information ===" + AnsiColors.LightRed);
-                    Console.WriteLine($"Subject: {certificate.Subject}");
-                    Console.WriteLine($"Issuer: {certificate.Issuer}");
-                    Console.WriteLine($"Serial Number: {certificate.SerialNumber}");
-                    Console.WriteLine($"Thumbprint: {certificate.Thumbprint}");
-                    Console.WriteLine($"Not Before: {certificate.NotBefore}");
-                    Console.WriteLine($"Not After: {certificate.NotAfter}");
-                    Console.WriteLine($"Friendly Name: {certificate.FriendlyName}");
-                    Console.WriteLine($"Version: {certificate.Version}");
-                }
-
-                return valid;
-            },
-
-            UseProxy = false,
-            MaxConnectionsPerServer = int.MaxValue,
-            MeterFactory = null,
-            CheckCertificateRevocationList = false,
-            ClientCertificateOptions = ClientCertificateOption.Manual,
-            //CookieContainer = null,
-            DefaultProxyCredentials = null,
-            PreAuthenticate = false,
-            UseCookies = false,
-            UseDefaultCredentials = false,
-            Proxy = null,
-            Credentials = null
-        })
-        {
-            DefaultRequestVersion = HttpVersion.Version30,
-            DefaultVersionPolicy = HttpVersionPolicy.RequestVersionExact,
-            DefaultRequestHeaders = { },
-            Timeout = TimeSpan.FromMinutes(10),
-        };*/
-
-        private static string BaseUrl = UserConfigLoader.UserConfig.ServerEndpoint.TrimEnd('/') + '/';
+        private static string BaseUrl => UserConfigLoader.UserConfig?.ServerEndpoint?.TrimEnd('/') + '/';
 
 
         public static async Task<ConfigStructure> FetchConfig()
@@ -167,7 +120,7 @@ namespace FilesUpdaterLib
 
                     using (var s = await res.Content.ReadAsStreamAsync())
                     {
-                        return Utils.Deserialize(s);
+                        return Utils.Deserialize(s, requireSignature: UserConfigLoader.UserConfig?.EcdsaKey != null);
                     }
                 }
             }
@@ -175,10 +128,13 @@ namespace FilesUpdaterLib
 
         public static async Task<Stream> GetStream(string baseUrl, string relativePath, int chunk, CancellationToken ct = default)
         {
-            string url = $"{baseUrl}{relativePath.Replace('\\', '/').Trim('/')}.{chunk}{Utils.PackedExtension}".ToLower();
+            string url = $"{baseUrl}{relativePath.ToLower().Replace('\\', '/').Trim('/')}.{chunk}{Utils.PackedExtension}";
             using (HttpRequestMessage req = new HttpRequestMessage(HttpMethod.Get, url))
             {
                 HttpResponseMessage res = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+
+                if (res.StatusCode != HttpStatusCode.OK)
+                    throw new Exception($"Server response is vomit for {relativePath} chunk {chunk}: {res.StatusCode}");
 
                 res.EnsureSuccessStatusCode();
 
@@ -209,7 +165,14 @@ namespace FilesUpdaterLib
                 {
                     using (Stream networkStream = await GetStream(BaseUrl, relativePath, 0, ct))
                     using (ZstandardStream decompressedStream = new ZstandardStream(networkStream, CompressionMode.Decompress, leaveOpen: false))
-                    using (FileStream fileStream = new FileStream(outPath, FileMode.Create, FileAccess.Write, FileShare.Read, BufferSize, useAsync: true))
+                    using (FileStream fileStream = new FileStream(outPath, new FileStreamOptions
+                    {
+                        Mode = FileMode.Create,
+                        Access = FileAccess.Write,
+                        Share = FileShare.Read,
+                        BufferSize = BufferSize,
+                        Options = FileOptions.Asynchronous | FileOptions.WriteThrough
+                    }))
                     {
                         fileStream.SetLength(fs.Size);
 
@@ -251,27 +214,40 @@ namespace FilesUpdaterLib
                 }
                 else
                 {
-                    HashSet<int> pendingChunks = File.Exists(progressPath) ? BitMapStorage.LoadIndices(progressPath) : new(Enumerable.Range(0, totalChunks));
+                    HashSet<int> completedChunks = File.Exists(progressPath) ? BitMapStorage.LoadIndices(progressPath) : new HashSet<int>();
+                    completedChunks.RemoveWhere(idx => idx >= totalChunks);
 
-                    int chunksAlreadyDone = totalChunks - pendingChunks.Count;
+                    int chunksAlreadyDone = completedChunks.Count;
 
                     if (chunksAlreadyDone > 0)
                     {
-                        progress?.Report(Math.Min((long)chunksAlreadyDone * chunkSize, fs.Size));
+                        long alreadyDownloadedBytes = 0;
+                        foreach (int idx in completedChunks)
+                        {
+                            alreadyDownloadedBytes += (idx == totalChunks - 1) ? (fs.Size - ((long)idx * chunkSize)) : chunkSize;
+                        }
+                        progress?.Report(alreadyDownloadedBytes);
                     }
 
-#if DEBUG
-                    ConsoleHelper.WriteLine($"{AnsiColors.DarkPurple}Downloading Chunks{AnsiColors.DarkGray}: {AnsiColors.White}" + PrettifyChunks(pendingChunks));
-#endif
+                    HashSet<int> pendingChunksSet = new HashSet<int>(Enumerable.Range(0, totalChunks).Where(i => !completedChunks.Contains(i)));
+
+                    if (pendingChunksSet.Count > 0)
+                    {
+                        ConsoleHelper.WriteLine(AnsiColors.Cyan + "Chunks " +
+                            AnsiColors.LightGray + '[' +
+                            AnsiColors.BrightCyan + $"{pendingChunksSet.Count}/{totalChunks}" +
+                            AnsiColors.LightGray + "] " +
+                            AnsiColors.Silver + relativePath);
+                    }
 
                     using (var fileStream = new FileStream(outPath, new FileStreamOptions
                     {
                         Mode = FileMode.OpenOrCreate,
                         Access = FileAccess.Write,
                         Share = FileShare.Read,
-                        Options = FileOptions.Asynchronous | FileOptions.RandomAccess
+                        Options = FileOptions.Asynchronous | FileOptions.RandomAccess | FileOptions.WriteThrough
                     }))
-                    using (ChunkedWriterHelper cwh = new ChunkedWriterHelper(fileStream, progressPath, pendingChunks, chunkSize, fs.Size))
+                    using (ChunkedWriterHelper cwh = new ChunkedWriterHelper(fileStream, progressPath, completedChunks, chunkSize, fs.Size, relativePath))
                     {
                         fileStream.SetLength(fs.Size);
 
@@ -281,7 +257,7 @@ namespace FilesUpdaterLib
                             CancellationToken = ct
                         };
 
-                        List<int> chunksToDownload = pendingChunks.ToList();
+                        List<int> chunksToDownload = pendingChunksSet.ToList();
 
                         var downloaderTask = Parallel.ForEachAsync(chunksToDownload, parallelOptions, async (index, ct) =>
                         {
@@ -331,7 +307,6 @@ namespace FilesUpdaterLib
                                     }
                                     catch
                                     {
-                                        ArrayPool<byte>.Shared.Return(chunkBuffer);
                                         throw;
                                     }
                                 }
@@ -404,7 +379,7 @@ namespace FilesUpdaterLib
             return sb.ToString();
         }
 
-  
+
         /* 
          * private static async Task SaveStream(FileStream fileStream)
              { 
@@ -417,3 +392,4 @@ namespace FilesUpdaterLib
         */
     }
 }
+

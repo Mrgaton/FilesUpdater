@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -11,6 +11,14 @@
   <ItemGroup>
     <PackageReference Include="Photino.Native" Version="4.0.22" />
     <PackageReference Include="Photino.NET" Version="4.0.16" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\FilesUpdaterLib\FilesUpdaterLib.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\FilesCompiler\FilesCompiler.csproj" />
   </ItemGroup>
 
 </Project>

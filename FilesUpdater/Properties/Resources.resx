@@ -127,4 +127,10 @@
   <data name="WebView2Loader" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\WebView2Loader.dll;System.Byte[], mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </data>
+  <data name="UI" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\UI.html;System.Byte[], mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </data>
+  <data name="ecdsa_key" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\..\ecdsa_key.der;System.Byte[], mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </data>
 </root>

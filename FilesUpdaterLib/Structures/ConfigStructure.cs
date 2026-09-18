@@ -4,7 +4,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text.Json.Serialization;
+using System.Security.Cryptography;
 
 namespace FilesUpdaterLib
 {
@@ -98,25 +98,19 @@ namespace FilesUpdaterLib
             }
 
             config.ChunkSize = br.ReadInt32();
-            config.Files = new();
+            config.Files = new(StringComparer.OrdinalIgnoreCase);
 
             Flatten(DecodeNest(br), "", config.Files);
 
-            /*foreach(var e in config.Files)
-            {
-                Console.WriteLine(e.Key);
-            }*/
-
             return config;
         }
+
         public void Encode(BinaryWriter bw)
         {
             bw.Write((byte)Version);
             bw.Write(this.ChunkSize);
 
             var we = BuildNestedCollection(new(this.Files));
-
-            //wr(we);
 
             EncodeNest(bw, we);
         }

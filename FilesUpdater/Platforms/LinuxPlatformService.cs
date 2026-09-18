@@ -1,9 +1,6 @@
-using System;
 using System.Diagnostics;
-using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Threading.Tasks;
 
 namespace FilesUpdater.Platforms;
 
@@ -328,4 +325,12 @@ public sealed class LinuxPlatformService : IPlatformService
             return null;
         }
     }
+
+    public void HideConsole() { }
+
+    public void ShowConsole() { }
+
+    public void ToggleConsole() { }
+
+    public bool IsConsoleVisible() => false;
 }

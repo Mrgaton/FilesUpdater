@@ -1,10 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Text.Json.Serialization.Metadata;
 using System.Threading.Tasks;
 
 namespace FilesUpdaterLib
@@ -13,6 +12,7 @@ namespace FilesUpdaterLib
     [JsonSerializable(typeof(UserConfigStruct))]
     [JsonSerializable(typeof(ConfigStructure))]
     [JsonSerializable(typeof(Dictionary<string, string>))]
+    [JsonSerializable(typeof(HashSet<string>))]
     public partial class AppJsonContext : JsonSerializerContext
     {
     }
@@ -22,6 +22,10 @@ namespace FilesUpdaterLib
         [JsonPropertyName("endpoint")]
 
         public string ServerEndpoint { get; set; } = string.Empty;
+
+        [JsonIgnore]
+        public ECDsa EcdsaKey { get; set; }
+
 
         [JsonPropertyName("netRuntime")]
 
@@ -48,6 +52,9 @@ namespace FilesUpdaterLib
         public string UiBackgroundColor { get; set; } = string.Empty;
 
 
+        [JsonPropertyName("httpCertHash")]
+        public string HttpCertHash { get; set; } = string.Empty;
+
 
         [JsonPropertyName("updaterFile")]
         public bool UpdaterFile { get; set; } = true;
@@ -67,6 +74,12 @@ namespace FilesUpdaterLib
         [JsonPropertyName("excludedDirectories")]
         public HashSet<string> ExcludedDirectories { get; set; }
 
+        [JsonPropertyName("includeFiles")]
+        public HashSet<string> IncludeFiles { get; set; }
+
+        [JsonPropertyName("includeDirectories")]
+        public HashSet<string> IncludeDirectories { get; set; }
+
         [JsonPropertyName("shortCut")]
         public bool Shortcut { get; set; } = true;
 
@@ -74,7 +87,7 @@ namespace FilesUpdaterLib
         public bool SpecialExec { get; set; } = false;
 
         [JsonPropertyName("env")]
-        public Dictionary<string, string> Env { get; set; } 
+        public Dictionary<string, string> Env { get; set; }
     }
 
     public static class UserConfigLoader
@@ -97,12 +110,20 @@ namespace FilesUpdaterLib
                     data = await ServerHelper.client.GetStringAsync(data);
                 }
 
-                data = Environment.ExpandEnvironmentVariables(data.Replace("\\\\","\\")).Trim().Replace("\\","\\\\");
+                data = Environment.ExpandEnvironmentVariables(data.Replace("\\\\", "\\")).Trim().Replace("\\", "\\\\");
 
                 if (data[0] != '{' && data[data.Length - 1] != '}')
                     throw new InvalidDataException("Invalid json");
 
                 UserConfig = JsonSerializer.Deserialize(data, AppJsonContext.Default.UserConfigStruct);
+                if (UserConfig == null)
+                    throw new InvalidDataException("Deserialized UserConfigStruct is null");
+
+                UserConfig.ExcludedDirectories ??= new(StringComparer.OrdinalIgnoreCase);
+                UserConfig.ExcludedExtensions ??= new(StringComparer.OrdinalIgnoreCase);
+                UserConfig.ExcludedFiles ??= new(StringComparer.OrdinalIgnoreCase);
+                UserConfig.IncludeDirectories ??= new(StringComparer.OrdinalIgnoreCase);
+                UserConfig.IncludeFiles ??= new(StringComparer.OrdinalIgnoreCase);
 
                 foreach (var item in Utils.StaticExcludedDirectories)
                 {
@@ -113,6 +134,14 @@ namespace FilesUpdaterLib
                 {
                     UserConfig.ExcludedExtensions.Add(item);
                 }
+
+                foreach (var item in Utils.StaticExcludedFiles)
+                {
+                    UserConfig.ExcludedFiles.Add(item);
+                }
+
+                // Initialize path filter engine
+                PathFilterEngine.Initialize(UserConfig);
 
                 if (UserConfig?.Env != null)
                 {
