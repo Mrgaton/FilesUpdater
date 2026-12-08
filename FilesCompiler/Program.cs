@@ -11,13 +11,6 @@ namespace FilesCompiler
 
             Console.WriteLine("=== FilesCompiler ===");
 
-#if DEBUG
-            if (args.Length == 0)
-            {
-                args = ["compile", "..\\..\\..\\FilesUpdater\\updater.config.json", "C:\\Example\\Input", "C:\\Example\\Output"];
-            }
-#endif
-
             bool fast = false;
             bool lowPriority = false;
             List<string> positionalArgs = [];
