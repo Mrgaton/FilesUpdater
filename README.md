@@ -1,34 +1,34 @@
 # FilesUpdater
 
-Empecé FilesUpdater con un objetivo: reducir al máximo el tiempo que se tarda en descargar, actualizar o reparar un juego. El proyecto incluye una herramienta para preparar los archivos y un cliente que sincroniza la instalación desde un servidor HTTP o una CDN.
+I started FilesUpdater to see how quickly I could install, update, and repair a game. It includes a command-line tool that packages the game files and a desktop client that syncs an installation from an HTTP server or CDN.
 
-## Cómo funciona
+## How it works
 
-`FilesCompiler` genera un manifiesto (`snapshot.upack`) y comprime cada archivo con Zstandard. Los archivos grandes se dividen en bloques fijos de 99,5 MiB. `FilesUpdater` usa el manifiesto y XXH3 para comprobar qué archivos puede conservar. Si falta un archivo o ha cambiado, lo descarga entero. Los bloques permiten descargar partes de un archivo grande en paralelo y reanudar la descarga tras una interrupción.
+`FilesCompiler` builds a manifest (`snapshot.upack`) and compresses each file with Zstandard. Large files are split into fixed-size 99.5 MiB chunks. `FilesUpdater` uses the manifest and XXH3 to decide which local files it can keep. If a file is missing or has changed, the client downloads the entire file. For large files, it downloads chunks in parallel and can resume after an interruption.
 
-El proyecto está escrito en C# para .NET 11 (preview) y usa Photino.NET para la interfaz de escritorio en Windows y Linux. El cliente puede verificar la firma ECDSA del manifiesto con una clave pública integrada.
+FilesUpdater is written in C# for .NET 11 (preview) and uses Photino.NET for the desktop UI on Windows and Linux. The client can verify the manifest's ECDSA signature with an embedded public key.
 
-## Uso
+## Usage
 
-El flujo de la versión de bloques fijos se ejecuta desde la raíz del repositorio. Para compilar se necesita el SDK de .NET 11 y tres archivos de la carpeta externa `CSharp Shared` (`AnsiHelper.cs`, `IniReader.cs` y `Crc32CAlgorithm.cs`).
+Run the following commands from the repository root. Building requires the .NET 11 SDK and three files from the external `CSharp Shared` directory (`AnsiHelper.cs`, `IniReader.cs`, and `Crc32CAlgorithm.cs`).
 
-1. Edita [`FilesUpdater/updater.config.json`](FilesUpdater/updater.config.json). Define `endpoint` con la URL base de los paquetes, `installPath` con una carpeta dedicada al juego y `proyectName` con un identificador. El cliente elimina archivos que sobran en la carpeta gestionada. Añade partidas y otros datos locales a `excludedFiles` o `excludedDirectories`.
-2. Empaqueta el juego y sube el contenido de `paquetes/` a `endpoint`, conservando las rutas.
+1. Edit [`FilesUpdater/updater.config.json`](FilesUpdater/updater.config.json). Set `endpoint` to the base URL for the packages, `installPath` to a dedicated game directory, and `proyectName` to a project identifier. The client removes extra files from the managed directory. List save files and other local data under `excludedFiles` or `excludedDirectories`.
+2. Package the game and upload the contents of `packages/` to your endpoint, preserving the directory structure.
 
    ```sh
-   dotnet run -c Release --project FilesCompiler -- compile FilesUpdater/updater.config.json ./juego ./paquetes
+   dotnet run -c Release --project FilesCompiler -- compile FilesUpdater/updater.config.json ./game ./packages
    ```
 
-3. Usa el `ecdsa_key.der` generado al empaquetar como clave pública en la raíz del proyecto y guarda `ecdsa.key` en privado para firmar las próximas versiones. Compila y ejecuta el cliente con esa configuración integrada.
+3. Use the generated `ecdsa_key.der` as the public key in the repository root and keep `ecdsa.key` private so you can sign future releases. Build and run the client with the embedded configuration.
 
    ```sh
    dotnet run -c Release --project FilesUpdater
    ```
 
-## Próximos cambios
+## Next steps
 
-La migración a bloques definidos por contenido (CDC) busca reutilizar partes de un archivo entre versiones y descargar solo lo que cambió. El diseño está en [`ideas/`](ideas/).
+The planned move to content-defined chunking (CDC) will let the client reuse parts of a file across versions and download only the changed chunks. See [the design notes](ideas/).
 
-## Licencia
+## License
 
 [GPL-3.0](LICENSE.md).
